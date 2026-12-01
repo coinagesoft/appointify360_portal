@@ -1,15 +1,21 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Appointment, PatientRecord } from "../types";
+import {
+  Appointment,
+  MedicineInventoryItem,
+  PathologySample,
+  PatientRecord,
+  PrescriptionRecord,
+} from "../types";
 import { useEntitlements } from "@/lib/entitlements-context";
-import { initialDoctors } from "@/fixtures/dashboard";
 import DoctorCell from "../DoctorCell";
 import AdminAppointmentCalendar from "../AdminAppointmentCalendar";
 import AdminBookAppointmentModal from "../AdminBookAppointmentModal";
 import AdminRescheduleModal from "../AdminRescheduleModal";
 import PrescriptionModal from "../PrescriptionModal";
 import PatientHistoryModal from "../PatientHistoryModal";
+import { patientFromAppointment } from "../patient-from-appointment";
 import {
   IconPlus,
   IconCalendar,
@@ -20,12 +26,11 @@ import {
   IconFileText,
   IconVideo,
   IconBuilding,
+  IconRefresh,
 } from "../AdminIcons";
 
-/* ---------------------------------------------------------------------------
-   Small local icons (search / filter / clear) so this file does not depend on
-   extra exports from AdminIcons.
---------------------------------------------------------------------------- */
+/* Small local icons (search / filter / clear) so this file does not depend on
+   extra exports from AdminIcons. */
 function SearchIcon({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -52,48 +57,52 @@ function CrossIcon({ size = 12 }: { size?: number }) {
   );
 }
 
-function ClockIcon({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <polyline points="12 7 12 12 15 14" />
-    </svg>
-  );
-}
-
-/* Prototype "today" / "tomorrow" (matches the fixture dates) */
-const TODAY_ISO = "2026-11-27";
-const TOMORROW_ISO = "2026-11-28";
+/* Prototype "today" (matches the fixture dates) */
+const TODAY_ISO = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const TOAST_MS = 2800;
 
-type StatusValue = "confirmed" | "completed" | "cancelled";
+type StatusValue = Appointment["status"];
+type SortValue = "latest" | "oldest" | "name" | "amount";
 
 interface AdminAppointmentsTabProps {
   appointments: Appointment[];
   patients: PatientRecord[];
-  onUpdateAppointment: (updated: Appointment) => void;
-  onAddAppointment: (newAppt: Appointment) => void;
-  onDeleteAppointment: (id: string) => void;
+  pathologySamples: PathologySample[];
+  doctors: { name: string; slug: string }[];
+  medicines: MedicineInventoryItem[];
+  currentUserName: string;
+  onCreatePatient: (patient: PatientRecord) => Promise<PatientRecord | null>;
+  onUpdatePatient: (updated: PatientRecord) => Promise<boolean>;
+  onSavePrescription: (prescription: PrescriptionRecord) => Promise<boolean>;
+  onUpdateAppointment: (updated: Appointment) => Promise<boolean>;
+  onAddAppointment: (newAppt: Appointment) => Promise<boolean>;
+  onDeleteAppointment: (id: string) => Promise<boolean>;
 }
 
 export default function AdminAppointmentsTab({
   appointments,
   patients,
+  pathologySamples,
+  doctors,
+  medicines,
+  currentUserName,
+  onCreatePatient,
+  onUpdatePatient,
+  onSavePrescription,
   onUpdateAppointment,
   onAddAppointment,
   onDeleteAppointment,
 }: AdminAppointmentsTabProps) {
   const { canAccess } = useEntitlements();
   const isMulti = canAccess("multiDoctor");
-  const hasOnline = canAccess("onlineConsultation");
 
   const [viewMode, setViewMode] = useState<"table" | "calendar">("table");
   const [search, setSearch] = useState("");
-  const [dateFilter, setDateFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [paymentFilter, setPaymentFilter] = useState("all");
-  const [doctorFilter, setDoctorFilter] = useState("all");
   const [modeFilter, setModeFilter] = useState("all");
+  const [doctorFilter, setDoctorFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState("all");
+  const [sortBy, setSortBy] = useState<SortValue>("latest");
 
   // Modals
   const [showBookModal, setShowBookModal] = useState(false);
@@ -120,19 +129,19 @@ export default function AdminAppointmentsTab({
 
   const hasActiveFilters =
     Boolean(search.trim()) ||
-    dateFilter !== "all" ||
-    statusFilter !== "all" ||
-    paymentFilter !== "all" ||
+    modeFilter !== "all" ||
     doctorFilter !== "all" ||
-    modeFilter !== "all";
+    statusFilter !== "all" ||
+    dateFilter !== "all" ||
+    sortBy !== "latest";
 
   function handleResetFilters() {
     setSearch("");
-    setDateFilter("all");
-    setStatusFilter("all");
-    setPaymentFilter("all");
-    setDoctorFilter("all");
     setModeFilter("all");
+    setDoctorFilter("all");
+    setStatusFilter("all");
+    setDateFilter("all");
+    setSortBy("latest");
   }
 
   // How many bookings each patient has (drives the "N Bookings" pill)
@@ -146,64 +155,75 @@ export default function AdminAppointmentsTab({
   }, [appointments]);
 
   const filtered = useMemo(() => {
-    return appointments.filter((appt) => {
+    const result = appointments.filter((appt) => {
       if (search.trim()) {
         const q = search.toLowerCase();
         const matches =
           appt.patientName.toLowerCase().includes(q) ||
           appt.patientPhone.includes(q) ||
           appt.doctorName.toLowerCase().includes(q) ||
+          (appt.visitType && appt.visitType.toLowerCase().includes(q)) ||
           (appt.notes && appt.notes.toLowerCase().includes(q));
         if (!matches) return false;
       }
+      if (modeFilter === "online" && !appt.consultationMode.includes("Online")) return false;
+      if (modeFilter === "offline" && !appt.consultationMode.includes("Offline")) return false;
+      if (isMulti && doctorFilter !== "all") {
+        if (doctorFilter === "unassigned" ? Boolean(appt.doctorSlug) : appt.doctorSlug !== doctorFilter) {
+          return false;
+        }
+      }
+      if (statusFilter !== "all" && appt.status !== statusFilter) return false;
       if (dateFilter === "today" && appt.date !== TODAY_ISO) return false;
-      if (dateFilter === "tomorrow" && appt.date !== TOMORROW_ISO) return false;
       if (dateFilter === "upcoming" && !(appt.date >= TODAY_ISO && appt.status !== "cancelled")) return false;
       if (dateFilter === "past" && !(appt.date < TODAY_ISO)) return false;
-      if (statusFilter !== "all" && appt.status !== statusFilter) return false;
-      if (paymentFilter !== "all" && appt.paymentStatus !== paymentFilter) return false;
-      if (isMulti && doctorFilter !== "all" && appt.doctorSlug !== doctorFilter) return false;
-      if (hasOnline && modeFilter !== "all") {
-        if (modeFilter === "online" && !appt.consultationMode.includes("Online")) return false;
-        if (modeFilter === "offline" && !appt.consultationMode.includes("Offline")) return false;
-      }
       return true;
     });
-  }, [appointments, search, dateFilter, statusFilter, paymentFilter, doctorFilter, modeFilter, isMulti, hasOnline]);
+
+    result.sort((a, b) => {
+      const dtA = `${a.date}T${a.time}`;
+      const dtB = `${b.date}T${b.time}`;
+      if (sortBy === "latest") return dtB.localeCompare(dtA);
+      if (sortBy === "oldest") return dtA.localeCompare(dtB);
+      if (sortBy === "name") return a.patientName.localeCompare(b.patientName);
+      if (sortBy === "amount") return (b.fee || 0) - (a.fee || 0);
+      return 0;
+    });
+
+    return result;
+  }, [appointments, search, modeFilter, doctorFilter, statusFilter, dateFilter, sortBy, isMulti]);
 
   function findPatient(appt: Appointment): PatientRecord {
-    return patients.find((p) => p.name === appt.patientName) || patients[0];
+    return patientFromAppointment(appt, patients, appointments);
   }
 
-  function handleStatusChange(appt: Appointment, newStatus: StatusValue) {
-    onUpdateAppointment({ ...appt, status: newStatus });
-    showToast(`Appointment status updated to ${newStatus}`);
+  async function handleStatusChange(appt: Appointment, newStatus: StatusValue) {
+    const saved = await onUpdateAppointment({ ...appt, status: newStatus });
+    showToast(saved ? `Appointment status updated to ${newStatus}` : "Could not update appointment.");
   }
 
-  function handleMarkPaid(appt: Appointment) {
-    onUpdateAppointment({ ...appt, paymentStatus: "paid" });
-    showToast("Payment marked as paid");
+  async function handleMarkPaid(appt: Appointment) {
+    const saved = await onUpdateAppointment({ ...appt, paymentStatus: "paid" });
+    showToast(saved ? "Payment marked as paid" : "Could not update payment status.");
   }
 
-  function handleRescheduleConfirm(id: string, newDate: string, newTime: string, reason: string) {
+  async function handleRescheduleConfirm(id: string, newDate: string, newTime: string, reason: string) {
     const target = appointments.find((a) => a.id === id);
     if (target) {
-      onUpdateAppointment({
+      const saved = await onUpdateAppointment({
         ...target,
         date: newDate,
         time: newTime,
         notes: target.notes ? `${target.notes} · Rescheduled: ${reason}` : `Rescheduled: ${reason}`,
       });
-      showToast(`Appointment rescheduled to ${newDate} at ${newTime}`);
+      showToast(saved ? `Appointment rescheduled to ${newDate} at ${newTime}` : "Could not reschedule appointment.");
+      if (saved) setRescheduleTarget(null);
     }
-    setRescheduleTarget(null);
   }
 
   return (
     <div className="tab-pane-fade">
-      {/* ------------------------------------------------------------------
-          Header row
-      ------------------------------------------------------------------ */}
+      {/* Appointments Header Row */}
       <div className="directory-header-row">
         <div>
           <h3 className="section-title">Appointments &amp; Bookings</h3>
@@ -212,6 +232,7 @@ export default function AdminAppointmentsTab({
           </p>
         </div>
 
+        {/* View Mode Toggle and Primary Actions */}
         <div className="appt-header-actions">
           <div className="view-mode-toggle" role="group" aria-label="Switch view format">
             <button
@@ -243,18 +264,26 @@ export default function AdminAppointmentsTab({
               setShowBookModal(true);
             }}
           >
-            <IconPlus size={15} />
+            <IconPlus />
             <span>Book Appointment</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-reload"
+            title="Refresh records"
+            onClick={() => showToast("Appointments refreshed")}
+          >
+            <IconRefresh size={14} />
+            <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* ------------------------------------------------------------------
-          Search + filters toolbar card
-      ------------------------------------------------------------------ */}
+      {/* Search and Filters Toolbar Card */}
       <div className="directory-toolbar-card">
         <div className="directory-toolbar-grid appt-toolbar-grid">
-          {/* Search */}
+          {/* 1. Live Search Input */}
           <div className="search-input-wrap">
             <span className="search-icon-box" aria-hidden="true">
               <SearchIcon size={16} />
@@ -262,7 +291,7 @@ export default function AdminAppointmentsTab({
             <input
               type="text"
               className="directory-search-input"
-              placeholder="Search by patient name, phone, doctor or reason..."
+              placeholder="Search by patient name, phone, doctor, reason..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -278,25 +307,46 @@ export default function AdminAppointmentsTab({
             )}
           </div>
 
-          {/* Date */}
+          {/* 2. Consultation Mode Filter */}
           <div className="filter-select-wrap">
             <span className="filter-icon-box" aria-hidden="true">
-              <IconCalendar size={14} />
+              <IconBuilding size={14} />
             </span>
             <select
               className="directory-filter-select"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
+              value={modeFilter}
+              onChange={(e) => setModeFilter(e.target.value)}
             >
-              <option value="all">All Dates</option>
-              <option value="today">Today (27 Nov)</option>
-              <option value="tomorrow">Tomorrow (28 Nov)</option>
-              <option value="upcoming">Upcoming Only</option>
-              <option value="past">Past History</option>
+              <option value="all">All Modes ({appointments.length})</option>
+              <option value="offline">In-Clinic (Offline)</option>
+              <option value="online">Online (Google Meet)</option>
             </select>
           </div>
 
-          {/* Status */}
+          {/* 2b. Doctor Filter */}
+          {isMulti && (
+            <div className="filter-select-wrap">
+              <span className="filter-icon-box" aria-hidden="true">
+                <FilterIcon size={14} />
+              </span>
+              <select
+                className="directory-filter-select"
+                value={doctorFilter}
+                onChange={(e) => setDoctorFilter(e.target.value)}
+                aria-label="Filter by doctor"
+              >
+                <option value="all">All Doctors</option>
+                {doctors.map((doc) => (
+                  <option key={doc.slug} value={doc.slug}>
+                    {doc.name}
+                  </option>
+                ))}
+                <option value="unassigned">Not assigned to a doctor</option>
+              </select>
+            </div>
+          )}
+
+          {/* 3. Status Filter */}
           <div className="filter-select-wrap">
             <span className="filter-icon-box" aria-hidden="true">
               <FilterIcon size={14} />
@@ -313,80 +363,48 @@ export default function AdminAppointmentsTab({
             </select>
           </div>
 
-          {/* Payment */}
+          {/* 4. Timeframe Filter */}
           <div className="filter-select-wrap">
             <span className="filter-icon-box" aria-hidden="true">
-              <FilterIcon size={14} />
+              <IconCalendar size={14} />
             </span>
             <select
               className="directory-filter-select"
-              value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value)}
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
             >
-              <option value="all">All Payments</option>
-              <option value="paid">Paid</option>
-              <option value="pending">Pending</option>
+              <option value="all">All Dates</option>
+              <option value="today">Today Only</option>
+              <option value="upcoming">Upcoming Only</option>
+              <option value="past">Past History</option>
             </select>
           </div>
 
-          {/* Doctor (picker on Multi/Full, fixed doctor on Solo) */}
+          {/* 5. Sort Dropdown */}
           <div className="filter-select-wrap">
-            <span className="filter-icon-box" aria-hidden="true">
-              <FilterIcon size={14} />
-            </span>
-            {isMulti ? (
-              <select
-                className="directory-filter-select"
-                value={doctorFilter}
-                onChange={(e) => setDoctorFilter(e.target.value)}
-                aria-label="Filter by doctor"
-              >
-                <option value="all">All Doctors</option>
-                {initialDoctors.map((doc) => (
-                  <option key={doc.slug} value={doc.slug}>
-                    {doc.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <select
-                className="directory-filter-select"
-                value="solo"
-                disabled
-                title="Upgrade to Multi Plan for multi-doctor filtering"
-                aria-label="Doctor"
-              >
-                <option value="solo">{initialDoctors[0].name}</option>
-              </select>
-            )}
+            <select
+              className="directory-filter-select sort-select"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortValue)}
+            >
+              <option value="latest">Sort: Date (Latest First)</option>
+              <option value="oldest">Sort: Date (Oldest First)</option>
+              <option value="name">Sort: Patient Name (A to Z)</option>
+              <option value="amount">Sort: Fee (High to Low)</option>
+            </select>
           </div>
-
-          {/* Mode (Full plan only) */}
-          {hasOnline && (
-            <div className="filter-select-wrap">
-              <span className="filter-icon-box" aria-hidden="true">
-                <IconBuilding size={14} />
-              </span>
-              <select
-                className="directory-filter-select"
-                value={modeFilter}
-                onChange={(e) => setModeFilter(e.target.value)}
-              >
-                <option value="all">All Modes ({appointments.length})</option>
-                <option value="offline">In-Clinic (Offline)</option>
-                <option value="online">Online (Google Meet)</option>
-              </select>
-            </div>
-          )}
         </div>
 
-        {/* Results row */}
+        {/* Results row at bottom of card */}
         <div className="directory-results-row">
           <span>
-            Showing <strong>{filtered.length}</strong> scheduled consultation
+            Showing <strong>{filtered.length}</strong> scheduled patient booking
             {filtered.length === 1 ? "" : "s"}
             {appointments.length > filtered.length && (
-              <span className="results-total-sub"> ({appointments.length} total recorded)</span>
+              <span className="results-total-sub">
+                {" "}
+                ({appointments.length} total consultation{appointments.length === 1 ? "" : "s"} recorded)
+              </span>
             )}
           </span>
           {hasActiveFilters && (
@@ -398,9 +416,7 @@ export default function AdminAppointmentsTab({
         </div>
       </div>
 
-      {/* ------------------------------------------------------------------
-          Main view: calendar or table
-      ------------------------------------------------------------------ */}
+      {/* Main View Area: Calendar View vs Table View */}
       {viewMode === "calendar" ? (
         <AdminAppointmentCalendar
           appointments={filtered}
@@ -424,7 +440,7 @@ export default function AdminAppointmentsTab({
               </h4>
               <p>
                 {appointments.length === 0 && !hasActiveFilters
-                  ? "There are currently no booked appointments. New patient bookings will appear here automatically."
+                  ? "There are currently no booked appointments in the database. New patient bookings will appear here automatically."
                   : "No appointment records matched your current search or filter criteria. Try resetting the filters below."}
               </p>
               {hasActiveFilters && (
@@ -442,7 +458,7 @@ export default function AdminAppointmentsTab({
                     <th>Mode</th>
                     {isMulti && <th>Doctor</th>}
                     <th>Patient Details</th>
-                    <th>Visit &amp; Notes</th>
+                    <th>Health Concern</th>
                     <th>Status</th>
                     <th>Payment</th>
                     <th className="th-actions">Actions</th>
@@ -457,7 +473,6 @@ export default function AdminAppointmentsTab({
 
                     return (
                       <tr key={appt.id}>
-                        {/* Date & time */}
                         <td>
                           <div className="cell-datetime">
                             <strong>{appt.date}</strong>
@@ -465,32 +480,35 @@ export default function AdminAppointmentsTab({
                           </div>
                         </td>
 
-                        {/* Mode */}
                         <td>
                           <span className={`mode-pill ${isOnline ? "mode-online" : "mode-offline"}`}>
                             {isOnline ? "Online Meet" : "In-Clinic"}
                           </span>
                         </td>
 
-                        {/* Doctor (Multi / Full only) */}
                         {isMulti && (
                           <td>
                             <DoctorCell
                               doctorSlug={appt.doctorSlug}
                               doctorName={appt.doctorName}
+                              doctors={doctors}
                               canChange={isMulti}
                               onChangeDoctor={(slug) => {
-                                const doc = initialDoctors.find((d) => d.slug === slug);
+                                const doc = doctors.find((d) => d.slug === slug);
                                 if (doc) {
-                                  onUpdateAppointment({ ...appt, doctorSlug: doc.slug, doctorName: doc.name });
-                                  showToast(`Assigned appointment to ${doc.name}`);
+                                  void onUpdateAppointment({
+                                    ...appt,
+                                    doctorSlug: doc.slug,
+                                    doctorName: doc.name,
+                                  }).then((saved) =>
+                                    showToast(saved ? `Assigned appointment to ${doc.name}` : "Could not assign doctor.")
+                                  );
                                 }
                               }}
                             />
                           </td>
                         )}
 
-                        {/* Patient */}
                         <td>
                           <div className="cell-patient">
                             <div className="patient-name-row">
@@ -505,7 +523,7 @@ export default function AdminAppointmentsTab({
                                 <button
                                   type="button"
                                   className="patient-repeat-count-pill"
-                                  title="Click to view all consultations for this patient"
+                                  title="Click to view all consultations for this patient in the patient details dialog"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setHistoryTarget(patient);
@@ -516,12 +534,11 @@ export default function AdminAppointmentsTab({
                               )}
                             </div>
                             <span className="patient-meta">
-                              Age {appt.patientAge || 30} &bull; {appt.patientGender || "M"} &bull; {appt.patientPhone}
+                              Age {appt.patientAge || "—"} &bull; {appt.patientPhone}
                             </span>
                           </div>
                         </td>
 
-                        {/* Visit & notes */}
                         <td>
                           <span className="reason-pill">{appt.visitType}</span>
                           {appt.notes && (
@@ -531,7 +548,6 @@ export default function AdminAppointmentsTab({
                           )}
                         </td>
 
-                        {/* Status */}
                         <td>
                           <select
                             className={`status-dropdown status-${status}`}
@@ -541,14 +557,18 @@ export default function AdminAppointmentsTab({
                             <option value="confirmed">Confirmed</option>
                             <option value="completed">Completed</option>
                             <option value="cancelled">Cancelled</option>
+                            <option value="no-show">No-show</option>
                           </select>
                         </td>
 
-                        {/* Payment */}
                         <td>
                           <div className="cell-payment-wrap">
-                            <span className={`payment-pill pill-${appt.paymentStatus === "paid" ? "paid" : "pending"}`}>
-                              {appt.paymentStatus === "paid" ? `Paid ₹${appt.fee}` : "Pending"}
+                            <span className={`payment-pill pill-${appt.paymentStatus || "paid"}`}>
+                              {appt.paymentStatus === "paid"
+                                ? `Paid ₹${appt.fee}`
+                                : appt.paymentStatus === "refunded"
+                                  ? "Refunded"
+                                  : "Pending"}
                             </span>
                             {appt.paymentStatus !== "paid" && (
                               <button
@@ -562,7 +582,6 @@ export default function AdminAppointmentsTab({
                           </div>
                         </td>
 
-                        {/* Actions */}
                         <td>
                           <div className="cell-actions-wrap">
                             <button
@@ -578,7 +597,7 @@ export default function AdminAppointmentsTab({
                             <button
                               type="button"
                               className="action-pill action-pill-rx"
-                              title="Write, print or email prescription"
+                              title="Write, print or email prescription (Doctor only)"
                               onClick={() => setRxTarget(appt)}
                             >
                               <IconPill size={13} />
@@ -591,7 +610,7 @@ export default function AdminAppointmentsTab({
                               title="Reschedule appointment date & time"
                               onClick={() => setRescheduleTarget(appt)}
                             >
-                              <ClockIcon size={13} />
+                              <IconCalendar size={13} />
                               <span>Reschedule</span>
                             </button>
 
@@ -619,8 +638,9 @@ export default function AdminAppointmentsTab({
                               title="Cancel / Delete Appointment"
                               onClick={() => {
                                 if (confirm(`Delete appointment for ${appt.patientName}?`)) {
-                                  onDeleteAppointment(appt.id);
-                                  showToast("Appointment deleted");
+                                  void onDeleteAppointment(appt.id).then((deleted) =>
+                                    showToast(deleted ? "Appointment deleted" : "Could not delete appointment.")
+                                  );
                                 }
                               }}
                             >
@@ -638,9 +658,7 @@ export default function AdminAppointmentsTab({
         </div>
       )}
 
-      {/* ------------------------------------------------------------------
-          Toast (top-right, same look as the old project)
-      ------------------------------------------------------------------ */}
+      {/* Toast */}
       {toastMessage && (
         <div className="clinic-toast-container" role="status" aria-live="polite">
           <div className="clinic-toast-card toast-success">
@@ -664,17 +682,20 @@ export default function AdminAppointmentsTab({
         </div>
       )}
 
-      {/* ------------------------------------------------------------------
-          Modals
-      ------------------------------------------------------------------ */}
+      {/* Modals */}
       {showBookModal && (
         <AdminBookAppointmentModal
           initialDate={bookingDate}
+          doctors={doctors}
           onClose={() => setShowBookModal(false)}
-          onBook={(newAppt) => {
-            onAddAppointment(newAppt);
-            setShowBookModal(false);
-            showToast(`Appointment booked for ${newAppt.patientName}`);
+          onBook={async (newAppt) => {
+            const saved = await onAddAppointment(newAppt);
+            if (saved) {
+              setShowBookModal(false);
+              showToast(`Appointment booked for ${newAppt.patientName}`);
+            } else {
+              showToast("Could not save appointment.");
+            }
           }}
         />
       )}
@@ -690,10 +711,17 @@ export default function AdminAppointmentsTab({
       {rxTarget && (
         <PrescriptionModal
           appointment={rxTarget}
+          medicineOptions={medicines}
           onClose={() => setRxTarget(null)}
-          onSave={(rx) => {
-            setRxTarget(null);
-            showToast(`Prescription saved and sent for ${rx.patientName}`);
+          onSave={async (rx) => {
+            const saved = await onSavePrescription(rx);
+            if (saved) {
+              setRxTarget(null);
+              showToast(`Prescription saved for ${rx.patientName}`);
+            } else {
+              showToast("Could not save prescription.");
+            }
+            return saved;
           }}
         />
       )}
@@ -701,24 +729,39 @@ export default function AdminAppointmentsTab({
       {historyTarget && (
         <PatientHistoryModal
           patient={historyTarget}
+          appointments={appointments}
+          pathologySamples={pathologySamples}
           onClose={() => setHistoryTarget(null)}
+          onUpdatePatient={async (updated) => {
+            const patient = updated.id ? updated : { ...updated, id: `PAT-${Date.now()}` };
+            if (updated.id) {
+              const saved = await onUpdatePatient(patient);
+              if (saved) setHistoryTarget(patient);
+              else showToast("Could not save clinical records.");
+              return saved;
+            }
+            const created = await onCreatePatient(patient);
+            if (created) setHistoryTarget(created);
+            else showToast("Could not save clinical records.");
+            return Boolean(created);
+          }}
           onPrescribe={(p) => {
             setHistoryTarget(null);
             setRxTarget({
-              id: `A-${Date.now()}`,
+              id: "",
               date: TODAY_ISO,
               time: "12:00",
               patientName: p.name,
               patientPhone: p.phone,
               patientAge: p.age,
               patientGender: p.gender,
-              doctorName: "Dr. Tejas Kolhe",
-              doctorSlug: "tejas-kolhe",
+              doctorName: currentUserName,
+              doctorSlug: "",
               visitType: "Follow-up",
               consultationMode: "In-Clinic (Offline)",
               status: "confirmed",
               paymentStatus: "paid",
-              fee: 800,
+              fee: 0,
             });
           }}
         />

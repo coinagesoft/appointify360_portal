@@ -3,24 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Bricolage_Grotesque } from "next/font/google";
 
-const font = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-});
-
-type Mode = "email" | "subdomain";
-
-const upcoming = [
-  { n: "15", wait: "about 10 min" },
-  { n: "16", wait: "about 20 min" },
-  { n: "17", wait: "about 30 min" },
-];
+const font = Bricolage_Grotesque({ subsets: ["latin"] });
 
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>("email");
   const [value, setValue] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -28,27 +16,15 @@ export default function LoginPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
 
-  function switchMode(next: Mode) {
-    setMode(next);
-    setValue("");
-    setError("");
-    setNotice("");
-  }
-
   function validate(): string {
     const v = value.trim();
-    if (mode === "email") {
-      if (!v) return "Enter your email address.";
-      if (!/^\S+@\S+\.\S+$/.test(v)) return "Enter a valid email address.";
-      if (!password) return "Enter your password.";
-    } else {
-      if (!v) return "Enter your clinic subdomain.";
-      if (!/^[a-z0-9-]+$/i.test(v)) return "Use only letters, numbers and hyphens.";
-    }
+    if (!v) return "Enter your email address.";
+    if (!/^\S+@\S+\.\S+$/.test(v)) return "Enter a valid email address.";
+    if (!password) return "Enter your password.";
     return "";
   }
 
-  function login(event: React.FormEvent) {
+  async function login(event: React.FormEvent) {
     event.preventDefault();
     setNotice("");
     const problem = validate();
@@ -58,79 +34,58 @@ export default function LoginPage() {
     }
     setError("");
     setLoading(true);
-    window.setTimeout(() => {
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value.trim(), password }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setError(result.error || "Unable to sign in. Please try again.");
+        return;
+      }
+      router.replace("/app");
+    } catch {
+      setError("Unable to reach the sign-in service. Please try again.");
+    } finally {
       setLoading(false);
-      router.push("/app");
-    }, 650);
+    }
   }
 
   function forgotPassword() {
     setError("");
-    setNotice("A password reset link will be sent to your email.");
+    setNotice("Contact your clinic administrator to reset your password.");
   }
 
   return (
     <div className={`page ${font.className}`}>
-      <aside className="panel" aria-hidden="true">
-        <Link href="/" className="brand brand-light" tabIndex={-1}>
-          <span className="mark">+</span>
-          Appointify
-        </Link>
+      <Link href="/" className="brand">
+        <span className="mark">+</span>
+        Appointify
+      </Link>
 
-        <div className="panel-body">
-          <div className="board">
-            <p className="board-label">Now seeing token</p>
+      <main className="ticket">
+        {/* stub */}
+        <div className="stub" aria-hidden="true">
+          <div>
+            <p className="stub-label">Now seeing</p>
             <div className="digit-window">
               <div className="digit-roll">
-                <span aria-hidden="true">13</span>
+                <span>13</span>
                 <span>14</span>
               </div>
             </div>
-            <div className="next">
-              {upcoming.map((t) => (
-                <div key={t.n} className="next-item">
-                  <strong>{t.n}</strong>
-                  <small>{t.wait}</small>
-                </div>
-              ))}
-            </div>
           </div>
-
-          <h2>Patients know their turn before they leave home.</h2>
-          <p>Every booking gets a token and a live queue, sent by SMS and WhatsApp. Your waiting room stays calm.</p>
+          <p className="stub-copy">Patients know their turn before they leave home.</p>
         </div>
-      </aside>
 
-      <main className="form-side">
-        <Link href="/" className="brand brand-dark mobile-brand">
-          <span className="mark">+</span>
-          Appointify
-        </Link>
+        <div className="tear" aria-hidden="true" />
 
-        <form className="card" onSubmit={login} noValidate>
+        {/* form */}
+        <form className="body" onSubmit={login} noValidate>
           <h1>Welcome back</h1>
           <p className="subtitle">Sign in to manage your clinic.</p>
-
-          <div className="segmented" role="tablist" aria-label="Sign in method">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "email"}
-              className={mode === "email" ? "active" : ""}
-              onClick={() => switchMode("email")}
-            >
-              Email
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "subdomain"}
-              className={mode === "subdomain" ? "active" : ""}
-              onClick={() => switchMode("subdomain")}
-            >
-              Subdomain
-            </button>
-          </div>
 
           {error && (
             <div className="alert alert-error" role="alert">
@@ -144,78 +99,58 @@ export default function LoginPage() {
           )}
 
           <div className="field">
-            <label htmlFor="login-value">
-              {mode === "email" ? "Email address" : "Clinic subdomain"}
-            </label>
-            {mode === "email" ? (
-              <input
-                id="login-value"
-                className="input"
-                type="email"
-                autoComplete="username"
-                inputMode="email"
-                value={value}
-                placeholder="doctor@clinic.com"
-                onChange={(e) => setValue(e.target.value)}
-              />
-            ) : (
-              <div className="input-group">
-                <input
-                  id="login-value"
-                  className="input"
-                  type="text"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  value={value}
-                  placeholder="drkolhe"
-                  onChange={(e) => setValue(e.target.value)}
-                />
-                <span className="suffix">.appointify.com</span>
-              </div>
-            )}
+            <label htmlFor="login-value">Email address</label>
+            <input
+              id="login-value"
+              className="input"
+              type="email"
+              autoComplete="username"
+              inputMode="email"
+              value={value}
+              placeholder="doctor@clinic.com"
+              onChange={(e) => setValue(e.target.value)}
+            />
           </div>
 
-          {mode === "email" && (
-            <div className="field">
-              <div className="label-row">
-                <label htmlFor="password">Password</label>
-                <button type="button" className="text-btn" onClick={forgotPassword}>
-                  Forgot password?
-                </button>
-              </div>
-              <div className="input-wrap">
-                <input
-                  id="password"
-                  className="input has-icon"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  placeholder="Enter your password"
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="eye"
-                  onClick={() => setShowPassword((s) => !s)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? (
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                      <line x1="1" y1="1" x2="23" y2="23" />
-                    </svg>
-                  ) : (
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                      <circle cx="12" cy="12" r="3" />
-                    </svg>
-                  )}
-                </button>
-              </div>
+          <div className="field">
+            <div className="label-row">
+              <label htmlFor="password">Password</label>
+              <button type="button" className="text-btn" onClick={forgotPassword}>
+                Forgot password?
+              </button>
             </div>
-          )}
+            <div className="input-wrap">
+              <input
+                id="password"
+                className="input has-icon"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                placeholder="Enter your password"
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                className="eye"
+                onClick={() => setShowPassword((s) => !s)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="1" y1="1" x2="23" y2="23" />
+                  </svg>
+                ) : (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          </div>
 
           <button className="submit" type="submit" disabled={loading}>
             {loading && <span className="spinner" aria-hidden="true" />}
@@ -230,164 +165,138 @@ export default function LoginPage() {
 
       <style jsx>{`
         .page {
-          --ink: #1b1f4b;
-          --muted: #5f6488;
-          --line: #dfe2f1;
+          --ink: #14183a;
+          --muted: #5b6085;
+          --line: #d9dcee;
           --indigo: #4a43d6;
-          --indigo-deep: #262a78;
+          --indigo-deep: #1d2062;
           --orange: #c2500c;
           --orange-dark: #a84408;
-          --field: #f4f5fc;
+          --field: #f5f6fc;
           min-height: 100vh;
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-          background: #fff;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 28px;
+          padding: 32px 20px;
+          background: var(--indigo-deep);
           color: var(--ink);
         }
-
-        /* ---------- brand ---------- */
         .page :global(.brand) {
           display: inline-flex;
           align-items: center;
-          gap: 12px;
-          font-size: 22px;
+          gap: 10px;
+          font-size: 21px;
           font-weight: 800;
-          letter-spacing: -0.01em;
+          letter-spacing: -0.02em;
+          color: #fff;
           text-decoration: none;
         }
-        .page :global(.brand-light) {
-          color: #fff;
-        }
-        .page :global(.brand-dark) {
-          color: var(--ink);
-        }
         .mark {
-          width: 38px;
-          height: 38px;
-          border-radius: 11px;
+          width: 36px;
+          height: 36px;
+          border-radius: 10px;
           display: grid;
           place-items: center;
-          font-size: 22px;
+          font-size: 21px;
           font-weight: 700;
           line-height: 1;
-          color: #fff;
-          background: var(--indigo);
-        }
-        .page :global(.brand-light) .mark {
           background: #fff;
           color: var(--indigo-deep);
         }
 
-        /* ---------- left panel ---------- */
-        .panel {
-          background: var(--indigo-deep);
-          color: #fff;
-          padding: 40px 56px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-        }
-        .panel-body {
+        /* ---------- ticket ---------- */
+        .ticket {
+          width: 100%;
           max-width: 460px;
-          padding-bottom: 48px;
+          background: #fff;
+          border-radius: 22px;
+          overflow: hidden;
+          box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.55);
         }
-        .board {
-          margin-bottom: 44px;
+        .stub {
+          display: flex;
+          align-items: flex-end;
+          justify-content: space-between;
+          gap: 20px;
+          padding: 24px 34px 22px;
+          background: #ffe9d9;
         }
-        .panel .board-label {
-          margin: 0 0 4px;
-          font-size: 15px;
+        .stub-label {
+          margin: 0;
+          font-size: 14px;
           font-weight: 600;
-          color: #c9ccf2;
+          color: var(--orange-dark);
         }
         .digit-window {
-          height: 150px;
+          height: 72px;
           overflow: hidden;
         }
         .digit-roll {
           display: flex;
           flex-direction: column;
-          animation: roll 0.8s cubic-bezier(0.7, 0, 0.2, 1) 0.6s both;
+          animation: roll 0.8s cubic-bezier(0.7, 0, 0.2, 1) 0.5s both;
         }
         .digit-roll span {
-          height: 150px;
-          line-height: 150px;
-          font-size: 150px;
+          height: 72px;
+          line-height: 72px;
+          font-size: 72px;
           font-weight: 800;
           letter-spacing: -0.04em;
-          color: #ffb784;
+          color: var(--orange);
           font-variant-numeric: tabular-nums;
-        }
-        .next {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 24px;
-          margin-top: 20px;
-        }
-        .next-item {
-          display: flex;
-          flex-direction: column;
-        }
-        .next-item strong {
-          font-size: 34px;
-          font-weight: 700;
-          line-height: 1.1;
-          letter-spacing: -0.02em;
-          font-variant-numeric: tabular-nums;
-        }
-        .next-item small {
-          margin-top: 2px;
-          font-size: 13px;
-          color: #aeb2e6;
-        }
-        .panel h2 {
-          margin: 0 0 14px;
-          font-size: 32px;
-          line-height: 1.2;
-          font-weight: 800;
-          letter-spacing: -0.02em;
-          color: #fff;
-        }
-        .panel p {
-          margin: 0;
-          font-size: 16px;
-          line-height: 1.6;
-          color: #c9ccf2;
         }
         @keyframes roll {
           from {
             transform: translateY(0);
           }
           to {
-            transform: translateY(-150px);
+            transform: translateY(-72px);
           }
         }
+        .stub-copy {
+          margin: 0 0 6px;
+          max-width: 190px;
+          font-size: 14px;
+          line-height: 1.4;
+          color: #7a3a10;
+        }
 
-        /* ---------- form side ---------- */
-        .form-side {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          padding: 40px 24px;
+        /* perforated tear line with side notches */
+        .tear {
+          position: relative;
+          height: 0;
+          border-top: 2px dashed #e6b999;
         }
-        .page :global(.mobile-brand) {
-          display: none;
-          margin-bottom: 28px;
+        .tear::before,
+        .tear::after {
+          content: "";
+          position: absolute;
+          top: -13px;
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: var(--indigo-deep);
         }
-        .card {
-          width: 100%;
-          max-width: 420px;
+        .tear::before {
+          left: -12px;
+        }
+        .tear::after {
+          right: -12px;
+        }
+
+        .body {
+          padding: 30px 34px 32px;
         }
         h1 {
-          color: var(--ink);
           margin: 0 0 6px;
-          font-size: 32px;
+          font-size: 28px;
           font-weight: 800;
-          letter-spacing: -0.02em;
+          letter-spacing: -0.025em;
         }
         .subtitle {
-          margin: 0 0 28px;
+          margin: 0 0 24px;
           color: var(--muted);
           font-size: 15px;
         }
@@ -397,8 +306,9 @@ export default function LoginPage() {
           grid-template-columns: 1fr 1fr;
           gap: 4px;
           padding: 4px;
-          margin-bottom: 24px;
+          margin-bottom: 22px;
           background: var(--field);
+          border: 1px solid var(--line);
           border-radius: 12px;
         }
         .segmented button {
@@ -414,16 +324,17 @@ export default function LoginPage() {
           transition: background 0.15s, color 0.15s;
         }
         .segmented button.active {
-          background: #fff;
-          color: var(--indigo);
-          box-shadow: 0 1px 3px rgba(27, 31, 75, 0.15);
+          background: var(--indigo);
+          color: #fff;
         }
         .segmented button:focus-visible,
         .text-btn:focus-visible,
         .eye:focus-visible,
-        .foot :global(a):focus-visible {
-          outline: 3px solid rgba(74, 67, 214, 0.45);
+        .foot :global(a):focus-visible,
+        .page :global(.brand):focus-visible {
+          outline: 3px solid rgba(138, 132, 255, 0.7);
           outline-offset: 2px;
+          border-radius: 6px;
         }
 
         .alert {
@@ -467,7 +378,6 @@ export default function LoginPage() {
           border: 0;
           padding: 0;
           cursor: pointer;
-          border-radius: 4px;
         }
         .text-btn:hover {
           text-decoration: underline;
@@ -533,7 +443,7 @@ export default function LoginPage() {
           padding: 0 14px;
           font-size: 14px;
           color: var(--muted);
-          background: #e9ebf8;
+          background: #e7e9f7;
           border: 1.5px solid var(--line);
           border-left: 0;
           border-radius: 0 12px 12px 0;
@@ -582,23 +492,9 @@ export default function LoginPage() {
             transform: rotate(360deg);
           }
         }
-        @media (prefers-reduced-motion: reduce) {
-          .spinner {
-            animation-duration: 2s;
-          }
-          .digit-roll {
-            animation: none;
-            transform: translateY(-150px);
-          }
-          .input,
-          .segmented button,
-          .submit {
-            transition: none;
-          }
-        }
 
         .foot {
-          margin: 24px 0 0;
+          margin: 22px 0 0;
           text-align: center;
           font-size: 14px;
           color: var(--muted);
@@ -607,29 +503,41 @@ export default function LoginPage() {
           color: var(--indigo);
           font-weight: 600;
           text-decoration: none;
-          border-radius: 4px;
         }
         .foot :global(a):hover {
           text-decoration: underline;
         }
 
-        /* ---------- responsive ---------- */
-        @media (max-width: 900px) {
-          .page {
-            grid-template-columns: 1fr;
+        @media (prefers-reduced-motion: reduce) {
+          .spinner {
+            animation-duration: 2s;
           }
-          .panel {
+          .digit-roll {
+            animation: none;
+            transform: translateY(-72px);
+          }
+          .input,
+          .segmented button,
+          .submit {
+            transition: none;
+          }
+        }
+
+        @media (max-width: 520px) {
+          .page {
+            justify-content: flex-start;
+            padding-top: 28px;
+          }
+          .stub,
+          .body {
+            padding-left: 22px;
+            padding-right: 22px;
+          }
+          .stub-copy {
             display: none;
           }
-          .page :global(.mobile-brand) {
-            display: inline-flex;
-          }
-          .form-side {
-            justify-content: flex-start;
-            padding-top: 48px;
-          }
           h1 {
-            font-size: 28px;
+            font-size: 25px;
           }
         }
       `}</style>

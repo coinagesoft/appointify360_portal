@@ -1,24 +1,27 @@
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import AdminAppShell from "@/components/admin/AdminAppShell";
+import {
+  clinicSessionCookie,
+  getClinicName,
+  verifyClinicSession,
+} from "@/lib/clinic-auth";
 
-import React, { Suspense } from "react";
-import { EntitlementsProvider } from "@/lib/entitlements-context";
-import AdminHeader from "@/components/admin/AdminHeader";
+export default async function AppLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const cookieStore = await cookies();
+  const session = verifyClinicSession(cookieStore.get(clinicSessionCookie)?.value);
+  if (!session) redirect("/login");
 
-function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="admin-portal-wrapper">
-      <AdminHeader />
-      <main className="admin-main-container">{children}</main>
-    </div>
-  );
-}
-
-export default function AppLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <EntitlementsProvider>
-      <Suspense fallback={<div className="dash-layout"><main className="dash-main gallery-skeleton" style={{ minHeight: "50vh" }} /></div>}>
-        <DashboardShell>{children}</DashboardShell>
-      </Suspense>
-    </EntitlementsProvider>
+    <AdminAppShell
+      clinicName={getClinicName(session.clinic)}
+      userName={session.name}
+    >
+      {children}
+    </AdminAppShell>
   );
 }

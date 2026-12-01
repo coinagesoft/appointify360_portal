@@ -1,29 +1,23 @@
 "use client";
 
 import React from "react";
-import { initialDoctors } from "@/fixtures/dashboard";
 
 interface DoctorBadgeProps {
   doctorSlug?: string;
   doctorName?: string;
   size?: "sm" | "md" | "lg";
-  showSpecialty?: boolean;
 }
 
 export default function DoctorBadge({
-  doctorSlug,
   doctorName,
   size = "md",
-  showSpecialty = false,
 }: DoctorBadgeProps) {
-  const doctor = initialDoctors.find(
-    (d) => d.slug === doctorSlug || d.name === doctorName
-  ) || {
-    name: doctorName || "Dr. Tejas Kolhe",
-    avatar: "TK",
-    color: "#565ACF",
-    specialty: "General Physician",
-  };
+  const name = doctorName?.trim() || "Not assigned";
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || "")
+    .join("");
 
   const avatarSizes = {
     sm: { width: "24px", height: "24px", fontSize: "10px" },
@@ -37,26 +31,21 @@ export default function DoctorBadge({
         style={{
           ...avatarSizes[size],
           borderRadius: "50%",
-          background: doctor.color,
+          background: "#565ACF",
           color: "#ffffff",
           display: "grid",
           placeItems: "center",
           fontWeight: 800,
           flexShrink: 0,
         }}
-        title={doctor.name}
+        title={name}
       >
-        {doctor.avatar}
+        {initials}
       </div>
       <div style={{ display: "flex", flexDirection: "column" }}>
         <strong style={{ fontSize: size === "sm" ? "12px" : "13.5px", color: "var(--primary-dark)" }}>
-          {doctor.name}
+          {name}
         </strong>
-        {showSpecialty && (
-          <span style={{ fontSize: "11px", color: "var(--muted)" }}>
-            {doctor.specialty}
-          </span>
-        )}
       </div>
     </div>
   );

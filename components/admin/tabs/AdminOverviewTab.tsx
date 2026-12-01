@@ -3,9 +3,7 @@
 import React from "react";
 import { Appointment, PatientRecord, RevenueSummary, PathologySample } from "../types";
 import { useEntitlements } from "@/lib/entitlements-context";
-import { initialAvailability } from "@/fixtures/dashboard";
 import RevenueChart from "../RevenueChart";
-import DoctorCell from "../DoctorCell";
 import UpgradeBanner from "../UpgradeBanner";
 import {
   IconWallet,
@@ -13,10 +11,7 @@ import {
   IconUsers,
   IconClock,
   IconMicroscope,
-  IconPlus,
   IconArrowRight,
-  IconPill,
-  IconFileText,
 } from "../AdminIcons";
 
 interface AdminOverviewTabProps {
@@ -24,9 +19,7 @@ interface AdminOverviewTabProps {
   patients: PatientRecord[];
   revenueSummary: RevenueSummary;
   pathologySamples: PathologySample[];
-  onQuickBook: () => void;
-  onPrescribe: (appointment: Appointment) => void;
-  onOpenHistory: (patient: PatientRecord) => void;
+  availabilityOverrideCount: number;
   onNavigateTab: (tabId: string) => void;
 }
 
@@ -35,14 +28,11 @@ export default function AdminOverviewTab({
   patients,
   revenueSummary,
   pathologySamples,
-  onQuickBook,
-  onPrescribe,
-  onOpenHistory,
+  availabilityOverrideCount,
   onNavigateTab,
 }: AdminOverviewTabProps) {
   const { canAccess } = useEntitlements();
 
-  const todayAppts = appointments.filter((a) => a.date === "2026-11-27");
   const overduePathology = pathologySamples.filter((s) => s.isOverdue);
   const confirmedCount = appointments.filter((a) => a.status === "confirmed").length;
   const completedCount = appointments.filter((a) => a.status === "completed").length;
@@ -50,7 +40,7 @@ export default function AdminOverviewTab({
   const cancellationRate = appointments.length > 0 ? Math.round((cancelledCount / appointments.length) * 100) : 0;
   const avgFee = appointments.length > 0
     ? Math.round(appointments.reduce((acc, a) => acc + a.fee, 0) / appointments.length)
-    : 800;
+    : 0;
 
   const totalReasonVisits = revenueSummary.reasonBreakdown.reduce((sum, r) => sum + r.count, 0) || 1;
 
@@ -174,9 +164,9 @@ export default function AdminOverviewTab({
       {/* Interactive SVG Revenue Trends Chart (Multi & Full Plans) */}
       {canAccess("revenueAnalytics") ? (
         <RevenueChart
-          dailyData={revenueSummary.daily as any}
-          monthlyData={revenueSummary.monthly as any}
-          yearlyData={revenueSummary.yearly as any}
+          dailyData={revenueSummary.daily}
+          monthlyData={revenueSummary.monthly}
+          yearlyData={revenueSummary.yearly}
         />
       ) : (
         <UpgradeBanner
@@ -247,7 +237,7 @@ export default function AdminOverviewTab({
             <h4>Doctor Schedule Highlights:</h4>
             <ul>
               <li>
-                <strong>Active Leave Overrides:</strong> {initialAvailability.leaveDays.length} dates configured
+                <strong>Active Leave Overrides:</strong> {availabilityOverrideCount} dates configured
               </li>
               <li>
                 <strong>Cancellation Rate:</strong> {cancellationRate}%
@@ -261,11 +251,11 @@ export default function AdminOverviewTab({
       </div>
 
       {/* Today's Appointments Queue Table */}
-      <div className="admin-table-card">
+      {/* <div className="admin-table-card">
         <div className="card-table-title-bar">
           <div>
             <h3 className="widget-title" style={{ margin: 0 }}>Today&apos;s Appointments Queue</h3>
-            <span className="results-total-sub">27 November 2026 &bull; {todayAppts.length} consultations scheduled</span>
+            <span className="results-total-sub">{todayLabel} &bull; {todayAppts.length} consultations scheduled</span>
           </div>
           <div style={{ display: "flex", gap: 10 }}>
             <button type="button" className="btn-quick-leave" onClick={onQuickBook}>
@@ -293,7 +283,7 @@ export default function AdminOverviewTab({
             </thead>
             <tbody>
               {todayAppts.map((appt) => {
-                const patient = patients.find((p) => p.name === appt.patientName) || patients[0];
+                const patient = patientFromAppointment(appt, patients, appointments);
                 return (
                   <tr key={appt.id}>
                     <td className="cell-datetime">
@@ -311,11 +301,13 @@ export default function AdminOverviewTab({
                             {appt.patientName}
                           </button>
                         </div>
-                        <span className="patient-meta">{appt.patientPhone} &bull; {appt.patientAge || 30} yrs</span>
+                        <span className="patient-meta">
+                          {appt.patientPhone} &bull; {appt.patientAge ? `${appt.patientAge} yrs` : "Age not recorded"}
+                        </span>
                       </div>
                     </td>
                     <td>
-                      <DoctorCell doctorSlug={appt.doctorSlug} doctorName={appt.doctorName} />
+                      <DoctorCell doctorSlug={appt.doctorSlug} doctorName={appt.doctorName} doctors={doctors} />
                     </td>
                     <td>
                       <span className="reason-pill">{appt.visitType}</span>
@@ -361,7 +353,7 @@ export default function AdminOverviewTab({
             </tbody>
           </table>
         </div>
-      </div>
+      </div> */}
     </div>
   );
 }

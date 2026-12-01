@@ -4,7 +4,6 @@ import React, { useState, useMemo } from "react";
 import { PathologySample } from "../types";
 import { useEntitlements } from "@/lib/entitlements-context";
 import UpgradeBanner from "../UpgradeBanner";
-import { initialDoctors } from "@/fixtures/dashboard";
 import {
   IconMicroscope,
   IconPlus,
@@ -15,14 +14,25 @@ import {
   IconDownload,
 } from "../AdminIcons";
 
+function isSampleOverdue(sample: PathologySample) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  return (
+    sample.isOverdue ||
+    sample.turnaroundStatus === "Overdue" ||
+    (sample.turnaroundStatus !== "Report Ready" && Boolean(sample.expectedDate) && sample.expectedDate < today)
+  );
+}
+
 interface AdminPathologyTabProps {
   samples: PathologySample[];
-  onAddSample: (sample: PathologySample) => void;
-  onUpdateSample: (updated: PathologySample) => void;
+  doctors: { name: string; slug: string }[];
+  onAddSample: (sample: PathologySample) => Promise<boolean>;
+  onUpdateSample: (updated: PathologySample) => Promise<boolean>;
 }
 
 export default function AdminPathologyTab({
   samples,
+  doctors,
   onAddSample,
   onUpdateSample,
 }: AdminPathologyTabProps) {
@@ -34,30 +44,35 @@ export default function AdminPathologyTab({
   const [resultTarget, setResultTarget] = useState<PathologySample | null>(null);
   const [reportTarget, setReportTarget] = useState<PathologySample | null>(null);
   const [toastMessage, setToastMessage] = useState("");
+  const [toastIsError, setToastIsError] = useState(false);
 
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
-  const [patientAge, setPatientAge] = useState("35");
-  const [patientGender, setPatientGender] = useState("Male");
-  const [testName, setTestName] = useState("Complete Blood Count (CBC) with ESR");
-  const [sampleType, setSampleType] = useState<"Blood" | "Tissue Biopsy" | "Urine" | "Stool" | "Fluid">("Blood");
-  const [orderedBy, setOrderedBy] = useState(initialDoctors[0].name);
+  const [patientAge, setPatientAge] = useState("");
+  const [patientGender, setPatientGender] = useState("Not recorded");
+  const [testName, setTestName] = useState("");
+  const [sampleType, setSampleType] = useState<"" | PathologySample["sampleType"]>("");
+  const [orderedBy, setOrderedBy] = useState("");
+  const [collectionDate, setCollectionDate] = useState("");
+  const [expectedDate, setExpectedDate] = useState("");
 
   const [resultSummary, setResultSummary] = useState("");
   const [normalRange, setNormalRange] = useState("");
 
-  function showToast(msg: string) {
+  function showToast(msg: string, isError = false) {
     setToastMessage(msg);
+    setToastIsError(isError);
     setTimeout(() => setToastMessage(""), 2800);
   }
 
   const stats = useMemo(() => {
     return {
       total: samples.length,
+      ordered: samples.filter((s) => s.turnaroundStatus === "Ordered").length,
       collected: samples.filter((s) => s.turnaroundStatus === "Collected").length,
       inLab: samples.filter((s) => s.turnaroundStatus === "In Lab").length,
       reportReady: samples.filter((s) => s.turnaroundStatus === "Report Ready").length,
-      overdue: samples.filter((s) => s.isOverdue || s.turnaroundStatus === "Overdue").length,
+      overdue: samples.filter(isSampleOverdue).length,
     };
   }, [samples]);
 
@@ -74,7 +89,7 @@ export default function AdminPathologyTab({
         }
       }
       if (statusFilter === "overdue") {
-        if (!s.isOverdue && s.turnaroundStatus !== "Overdue") return false;
+        if (!isSampleOverdue(s)) return false;
       } else if (statusFilter !== "all" && s.turnaroundStatus !== statusFilter) {
         return false;
       }
@@ -82,34 +97,44 @@ export default function AdminPathologyTab({
     });
   }, [samples, search, statusFilter]);
 
-  function handleCreateSample(e: React.FormEvent) {
+  async function handleCreateSample(e: React.FormEvent) {
     e.preventDefault();
-    if (!patientName.trim()) return;
+    if (!patientName.trim() || !testName || !sampleType) return;
 
     const newSample: PathologySample = {
-      id: `LAB-${Math.floor(810 + Math.random() * 90)}`,
+      id: "",
       patientName: patientName.trim(),
-      patientPhone: patientPhone.trim() || "9876543210",
-      patientAge: parseInt(patientAge, 10) || 30,
+      patientPhone: patientPhone.trim(),
+      patientAge: parseInt(patientAge, 10) || 0,
       patientGender,
       testName,
       sampleType,
       orderedByDoctor: orderedBy,
-      collectionDate: "27 Nov 2026",
-      expectedDate: "29 Nov 2026",
-      turnaroundStatus: "Collected",
+      collectionDate,
+      expectedDate,
+      turnaroundStatus: collectionDate ? "Collected" : "Ordered",
       isOverdue: false,
-      resultSummary: "Sample accessioned. In transit to central testing station.",
-      labTechnician: "Suresh Patil, DMLT",
     };
 
-    onAddSample(newSample);
+    const saved = await onAddSample(newSample);
+    if (!saved) {
+      showToast("Could not save lab requisition. Check the API error and try again.", true);
+      return;
+    }
     setShowAddModal(false);
-    showToast(`Lab requisition created: ${newSample.id}`);
+    showToast(`Lab requisition created for ${newSample.patientName}`);
     setPatientName("");
+    setPatientPhone("");
+    setPatientAge("");
+    setPatientGender("Not recorded");
+    setTestName("");
+    setSampleType("");
+    setOrderedBy("");
+    setCollectionDate("");
+    setExpectedDate("");
   }
 
-  function handleSaveResult(e: React.FormEvent) {
+  async function handleSaveResult(e: React.FormEvent) {
     e.preventDefault();
     if (!resultTarget) return;
 
@@ -119,12 +144,29 @@ export default function AdminPathologyTab({
       normalRange,
       turnaroundStatus: "Report Ready",
       isOverdue: false,
-      reportDate: "27 Nov 2026 15:30",
+      reportDate: new Date().toISOString(),
     };
 
-    onUpdateSample(updated);
+    const saved = await onUpdateSample(updated);
+    if (!saved) {
+      showToast("Could not save test results. Check the API error and try again.", true);
+      return;
+    }
     setResultTarget(null);
     showToast(`Test results recorded for ${updated.patientName}`);
+  }
+
+  async function handleMarkCollected(sample: PathologySample) {
+    const updated = {
+      ...sample,
+      collectionDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
+      turnaroundStatus: "Collected" as const,
+    };
+    if (await onUpdateSample(updated)) {
+      showToast(`Sample marked collected for ${sample.patientName}`);
+    } else {
+      showToast("Could not update sample status. Check the API error and try again.", true);
+    }
   }
 
   const isFullPlan = canAccess("pathology");
@@ -215,6 +257,7 @@ export default function AdminPathologyTab({
 
         <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="all">All Turnaround Statuses</option>
+          <option value="Ordered">Ordered</option>
           <option value="Collected">Collected</option>
           <option value="In Lab">In Lab</option>
           <option value="Report Ready">Report Ready</option>
@@ -226,10 +269,10 @@ export default function AdminPathologyTab({
         <div
           style={{
             padding: "10px 16px",
-            background: "#ECFDF5",
-            color: "#065F46",
+            background: toastIsError ? "#FFF1F2" : "#ECFDF5",
+            color: toastIsError ? "#9F1239" : "#065F46",
             borderRadius: "10px",
-            border: "1px solid #A7F3D0",
+            border: toastIsError ? "1px solid #FECDD3" : "1px solid #A7F3D0",
             marginBottom: "16px",
             display: "flex",
             alignItems: "center",
@@ -272,7 +315,10 @@ export default function AdminPathologyTab({
                   <td>
                     <div className="cell-patient">
                       <strong>{s.patientName}</strong>
-                      <span className="patient-meta">{s.patientAge} yrs / {s.patientGender} &bull; {s.patientPhone}</span>
+                      <span className="patient-meta">
+                        {s.patientAge ? `${s.patientAge} yrs` : "Age not recorded"} / {s.patientGender}
+                        {s.patientPhone ? ` | ${s.patientPhone}` : ""}
+                      </span>
                     </div>
                   </td>
                   <td>
@@ -285,18 +331,18 @@ export default function AdminPathologyTab({
                     </span>
                   </td>
                   <td>{s.orderedByDoctor}</td>
-                  <td>{s.collectionDate}</td>
+                  <td>{s.collectionDate || "Not collected"}</td>
                   <td>
                     <span
                       className={`payment-pill ${
                         s.turnaroundStatus === "Report Ready"
                           ? "pill-paid"
-                          : s.turnaroundStatus === "Overdue" || s.isOverdue
+                          : isSampleOverdue(s)
                           ? "pill-refunded"
                           : "pill-pending"
                       }`}
                     >
-                      {s.turnaroundStatus}
+                      {isSampleOverdue(s) ? "Overdue" : s.turnaroundStatus}
                     </span>
                   </td>
                   <td>
@@ -308,6 +354,14 @@ export default function AdminPathologyTab({
                       >
                         <IconFileText size={13} />
                         <span>Report</span>
+                      </button>
+                    ) : s.turnaroundStatus === "Ordered" ? (
+                      <button
+                        type="button"
+                        className="action-pill action-pill-reschedule"
+                        onClick={() => void handleMarkCollected(s)}
+                      >
+                        <span>Mark Collected</span>
                       </button>
                     ) : (
                       <button
@@ -350,18 +404,35 @@ export default function AdminPathologyTab({
               <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "12px", marginBottom: "14px" }}>
                 <div className="field">
                   <label>Patient Full Name *</label>
-                  <input className="input" placeholder="e.g. Aarav Mehta" value={patientName} onChange={(e) => setPatientName(e.target.value)} required />
+                  <input className="input" placeholder="Enter full name" value={patientName} onChange={(e) => setPatientName(e.target.value)} required />
                 </div>
                 <div className="field">
                   <label>Mobile Number</label>
-                  <input className="input" placeholder="9876543210" value={patientPhone} onChange={(e) => setPatientPhone(e.target.value)} />
+                  <input className="input" type="tel" placeholder="Enter phone number" value={patientPhone} onChange={(e) => setPatientPhone(e.target.value)} />
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "14px" }}>
+                <div className="field">
+                  <label>Age</label>
+                  <input className="input" type="number" min="0" placeholder="Not recorded" value={patientAge} onChange={(e) => setPatientAge(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label>Gender</label>
+                  <select className="select" value={patientGender} onChange={(e) => setPatientGender(e.target.value)}>
+                    <option value="Not recorded">Not recorded</option>
+                    <option value="Female">Female</option>
+                    <option value="Male">Male</option>
+                    <option value="Other">Other</option>
+                  </select>
                 </div>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "14px" }}>
                 <div className="field">
                   <label>Investigation / Test Requested *</label>
-                  <select className="select" value={testName} onChange={(e) => setTestName(e.target.value)}>
+                  <select className="select" value={testName} onChange={(e) => setTestName(e.target.value)} required>
+                    <option value="">Select a test</option>
                     <option value="Complete Blood Count (CBC) with ESR">Complete Blood Count (CBC)</option>
                     <option value="Tissue Biopsy (Histopathology)">Tissue Biopsy (Histopathology)</option>
                     <option value="Liver Function Test (LFT)">Liver Function Test (LFT)</option>
@@ -372,8 +443,9 @@ export default function AdminPathologyTab({
                   </select>
                 </div>
                 <div className="field">
-                  <label>Sample Specimen Type</label>
-                  <select className="select" value={sampleType} onChange={(e) => setSampleType(e.target.value as any)}>
+                  <label>Sample Specimen Type *</label>
+                  <select className="select" value={sampleType} onChange={(e) => setSampleType(e.target.value as "" | PathologySample["sampleType"])} required>
+                    <option value="">Select sample type</option>
                     <option value="Blood">Blood (EDTA / Serum)</option>
                     <option value="Tissue Biopsy">Tissue Biopsy in Formalin</option>
                     <option value="Urine">Urine</option>
@@ -385,12 +457,24 @@ export default function AdminPathologyTab({
               <div className="field" style={{ marginBottom: "20px" }}>
                 <label>Referring Doctor</label>
                 <select className="select" value={orderedBy} onChange={(e) => setOrderedBy(e.target.value)}>
-                  {initialDoctors.map((doc) => (
+                  <option value="">Select a doctor</option>
+                  {doctors.map((doc) => (
                     <option key={doc.slug} value={doc.name}>
-                      {doc.name} — {doc.specialty}
+                      {doc.name}
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
+                <div className="field">
+                  <label>Collection Date (if collected)</label>
+                  <input className="input" type="date" value={collectionDate} onChange={(e) => setCollectionDate(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label>Expected Date (optional)</label>
+                  <input className="input" type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
+                </div>
               </div>
 
               <div className="modal-actions" style={{ justifyContent: "flex-end", gap: "10px" }}>
@@ -487,7 +571,7 @@ export default function AdminPathologyTab({
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px", color: "var(--muted)", borderTop: "1px solid #E2E5F8", paddingTop: "12px" }}>
-                <span>Verified by: <strong>{reportTarget.labTechnician || "Dr. K. Mehta (MD Pathologist)"}</strong></span>
+                <span>Verified by: <strong>{reportTarget.labTechnician || "Not recorded"}</strong></span>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => alert("Report downloaded / sent to patient")}>
                   <IconDownload size={14} />
                   <span>Download PDF</span>

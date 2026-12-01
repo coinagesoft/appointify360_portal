@@ -19,16 +19,35 @@ import {
 
 interface AdminHeaderProps {
   onQuickWalkIn?: () => void;
+  clinicNameOverride?: string;
+  userNameOverride?: string;
 }
 
-export default function AdminHeader({ onQuickWalkIn }: AdminHeaderProps) {
+export default function AdminHeader({
+  onQuickWalkIn,
+  clinicNameOverride,
+  userNameOverride,
+}: AdminHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { plan, role, clinicName, doctorName, setPlan, setRole, canAccess } = useEntitlements();
   const [showPlanMenu, setShowPlanMenu] = useState(false);
   const [showRoleMenu, setShowRoleMenu] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   const modules = getModulesFor(plan, role);
+
+  async function logout() {
+    setLogoutError("");
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Sign-out failed.");
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setLogoutError("Unable to sign out. Please try again.");
+    }
+  }
 
   function getModuleIcon(icon: string) {
     switch (icon) {
@@ -57,8 +76,10 @@ export default function AdminHeader({ onQuickWalkIn }: AdminHeaderProps) {
         <div className="admin-topbar-inner">
           <div className="admin-topbar-left" style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
             <Link href="/" className="admin-brand-link" title="Visit Public Site">
-              <strong suppressHydrationWarning>{clinicName}</strong>
-              <span suppressHydrationWarning>Management Portal · {doctorName}</span>
+              <strong suppressHydrationWarning>{clinicNameOverride || clinicName}</strong>
+              <span suppressHydrationWarning>
+                Management Portal · {userNameOverride || doctorName}
+              </span>
             </Link>
 
             {/* Live Interactive Plan Switcher */}
@@ -263,10 +284,11 @@ export default function AdminHeader({ onQuickWalkIn }: AdminHeaderProps) {
               </button>
             )}
 
+            {logoutError && <span role="alert">{logoutError}</span>}
             <button
               type="button"
               className="btn-logout"
-              onClick={() => router.push("/login")}
+              onClick={logout}
               title="Sign out of portal"
             >
               <IconLogOut size={15} />

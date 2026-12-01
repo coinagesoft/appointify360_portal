@@ -1,73 +1,61 @@
 "use client";
 
 import React, { useState } from "react";
-import { Appointment, PrescriptionRecord, PrescriptionMedicineItem } from "./types";
-import { initialMedicines } from "@/fixtures/dashboard";
+import {
+  Appointment,
+  MedicineInventoryItem,
+  PrescriptionRecord,
+  PrescriptionMedicineItem,
+} from "./types";
 import { useEntitlements } from "@/lib/entitlements-context";
-import { IconCross, IconPlus, IconTrash, IconFileText, IconCheck, IconShare, IconPhone } from "./AdminIcons";
+import { IconCross, IconPlus, IconTrash, IconCheck } from "./AdminIcons";
 
 interface PrescriptionModalProps {
   appointment?: Appointment | null;
   patientName?: string;
   patientPhone?: string;
+  patientEmail?: string;
   patientAge?: number;
   patientGender?: string;
+  medicineOptions: MedicineInventoryItem[];
   onClose: () => void;
-  onSave: (prescription: PrescriptionRecord) => void;
+  onSave: (prescription: PrescriptionRecord) => Promise<boolean>;
 }
 
 export default function PrescriptionModal({
   appointment,
-  patientName = appointment?.patientName || "Aarav Mehta",
-  patientPhone = appointment?.patientPhone || "9876543210",
-  patientAge = appointment?.patientAge || 34,
-  patientGender = appointment?.patientGender || "Male",
+  patientName = appointment?.patientName || "",
+  patientPhone = appointment?.patientPhone || "",
+  patientEmail = appointment?.patientEmail || "",
+  patientAge = appointment?.patientAge || 0,
+  patientGender = appointment?.patientGender || "Not recorded",
+  medicineOptions,
   onClose,
   onSave,
 }: PrescriptionModalProps) {
   const { doctorName, clinicName } = useEntitlements();
 
-  const [diagnosis, setDiagnosis] = useState("Acute tension headache & mild viral rhinitis");
-  const [dietAdvice, setDietAdvice] = useState("Drink plenty of warm fluids. Low salt intake. Steam inhalation twice daily.");
-  const [followUpDate, setFollowUpDate] = useState("2026-12-04");
+  const [diagnosis, setDiagnosis] = useState("");
+  const [dietAdvice, setDietAdvice] = useState("");
+  const [followUpDate, setFollowUpDate] = useState("");
   const [showPreview, setShowPreview] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const [items, setItems] = useState<PrescriptionMedicineItem[]>([
-    {
-      id: "med-1",
-      name: "Paracetamol",
-      potency: "500 mg",
-      dosageSchedule: "1-0-1",
-      timing: "After food",
-      duration: "5 days",
-      quantity: "10 tablets",
-      instructions: "Take with full glass of water after food",
-    },
-    {
-      id: "med-2",
-      name: "Cetirizine Hydrochloride",
-      potency: "10 mg",
-      dosageSchedule: "0-0-1",
-      timing: "After food",
-      duration: "5 days",
-      quantity: "5 tablets",
-      instructions: "Take at bedtime",
-    },
-  ]);
+  const [items, setItems] = useState<PrescriptionMedicineItem[]>([]);
 
   function addMedicineRow() {
     setItems((prev) => [
       ...prev,
       {
         id: `med-${Date.now()}`,
-        name: "Pantoprazole",
-        potency: "40 mg",
-        dosageSchedule: "1-0-0",
-        timing: "Before food",
-        duration: "7 days",
-        quantity: "7 tablets",
-        instructions: "Take 30 mins before breakfast",
+        name: "",
+        potency: "",
+        dosageSchedule: "",
+        timing: "",
+        duration: "",
+        quantity: "",
+        instructions: "",
       },
     ]);
   }
@@ -84,27 +72,53 @@ export default function PrescriptionModal({
     setItems((prev) => prev.filter((_, i) => i !== index));
   }
 
-  function handleSave() {
+  async function handleSave() {
+    if (!patientName.trim() || !patientPhone.trim() || !patientEmail.trim() || !diagnosis.trim()) {
+      setToastMessage("Patient name, phone, email, and diagnosis are required.");
+      return;
+    }
+    if (
+      items.length === 0 ||
+      items.some((item) =>
+        !item.name.trim() ||
+        !item.dosageSchedule ||
+        !item.timing ||
+        !item.duration ||
+        !item.quantity.trim()
+      )
+    ) {
+      setToastMessage("Add at least one clinic medicine and complete its dosage, timing, duration, and quantity.");
+      return;
+    }
+    if (saving) return;
+
+    setSaving(true);
     const rx: PrescriptionRecord = {
-      id: `RX-${Math.floor(1000 + Math.random() * 9000)}`,
-      appointmentId: appointment?.id,
+      id: "",
+      appointmentId: appointment?.id || undefined,
       patientName,
       patientPhone,
+      patientEmail,
       patientAge,
       patientGender,
       doctorName: appointment?.doctorName || doctorName,
-      date: "27 Nov 2026",
+      date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
       diagnosis,
       medicines: items,
       dietAdvice,
       followUpDate,
     };
 
-    onSave(rx);
+    try {
+      const saved = await onSave(rx);
+      if (!saved) setToastMessage("The prescription could not be saved.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function triggerShare(platform: "WhatsApp" | "Email") {
-    setToastMessage(`Prescription PDF successfully shared via ${platform} to ${patientPhone}`);
+    setToastMessage(`${platform} sharing is not configured.`);
     setTimeout(() => setToastMessage(""), 3000);
   }
 
@@ -177,12 +191,12 @@ export default function PrescriptionModal({
           <div>
             <strong style={{ fontSize: "17px", display: "block" }}>{clinicName}</strong>
             <span style={{ fontSize: "12px", color: "#FFB085" }}>
-              {appointment?.doctorName || doctorName} · Reg No: MCI-2012-78465
+              {appointment?.doctorName || doctorName}
             </span>
           </div>
           <div style={{ textAlign: "right", fontSize: "12px", opacity: 0.9 }}>
-            <div>Date: <strong>27 Nov 2026</strong></div>
-            <div>Rx ID: <strong>RX-1002</strong></div>
+            <div>Date: <strong>{new Intl.DateTimeFormat("en-IN").format(new Date())}</strong></div>
+            <div>Rx ID: <strong>Assigned when saved</strong></div>
           </div>
         </div>
 
@@ -204,7 +218,7 @@ export default function PrescriptionModal({
           </div>
           <div>
             <span style={{ color: "var(--muted)" }}>Age/Gender: </span>
-            <strong>{patientAge} Yrs / {patientGender}</strong>
+            <strong>{patientAge ? `${patientAge} Yrs` : "Age not recorded"} / {patientGender}</strong>
           </div>
           <div>
             <span style={{ color: "var(--muted)" }}>Phone: </span>
@@ -269,7 +283,7 @@ export default function PrescriptionModal({
                 <div>
                   <strong style={{ fontSize: "12.5px", color: "var(--primary-dark)" }}>Next Follow-up Date:</strong>
                   <p style={{ fontSize: "13px", fontWeight: 700, color: "var(--cta)", margin: "4px 0 0" }}>
-                    {followUpDate} (After 7 days)
+                    {followUpDate || "Not specified"}
                   </p>
                 </div>
               </div>
@@ -326,9 +340,19 @@ export default function PrescriptionModal({
                           className="select"
                           style={{ height: "38px", fontSize: "12.5px" }}
                           value={item.name}
-                          onChange={(e) => updateMedicine(index, "name", e.target.value)}
+                          onChange={(e) => {
+                            const selected = medicineOptions.find((medicine) => medicine.name === e.target.value);
+                            setItems((previous) =>
+                              previous.map((medicine, row) =>
+                                row === index
+                                  ? { ...medicine, name: e.target.value, potency: selected?.potency || "" }
+                                  : medicine
+                              )
+                            );
+                          }}
                         >
-                          {initialMedicines.map((m) => (
+                          <option value="">Select a medicine</option>
+                          {medicineOptions.map((m) => (
                             <option key={m.name} value={m.name}>
                               {m.name} ({m.potency})
                             </option>
@@ -343,6 +367,7 @@ export default function PrescriptionModal({
                           value={item.dosageSchedule}
                           onChange={(e) => updateMedicine(index, "dosageSchedule", e.target.value)}
                         >
+                          <option value="">Select dosage</option>
                           <option value="1-0-1">1-0-1 (Morning & Night)</option>
                           <option value="1-1-1">1-1-1 (Thrice daily)</option>
                           <option value="1-0-0">1-0-0 (Morning only)</option>
@@ -357,8 +382,9 @@ export default function PrescriptionModal({
                           className="select"
                           style={{ height: "38px", fontSize: "12px" }}
                           value={item.timing}
-                          onChange={(e) => updateMedicine(index, "timing", e.target.value as any)}
+                          onChange={(e) => updateMedicine(index, "timing", e.target.value)}
                         >
+                          <option value="">Select timing</option>
                           <option value="After food">After food</option>
                           <option value="Before food">Before food</option>
                           <option value="With food">With food</option>
@@ -373,6 +399,7 @@ export default function PrescriptionModal({
                           value={item.duration}
                           onChange={(e) => updateMedicine(index, "duration", e.target.value)}
                         >
+                          <option value="">Select duration</option>
                           <option value="3 days">3 days</option>
                           <option value="5 days">5 days</option>
                           <option value="7 days">7 days</option>
@@ -518,8 +545,9 @@ export default function PrescriptionModal({
                 className="btn btn-primary"
                 style={{ background: "var(--secondary)", color: "#fff", border: "none" }}
                 onClick={handleSave}
+                disabled={saving}
               >
-                Save & Issue Prescription
+                {saving ? "Saving..." : "Save Prescription"}
               </button>
             </div>
           </div>

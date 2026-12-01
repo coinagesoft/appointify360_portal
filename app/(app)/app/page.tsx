@@ -2,13 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  initialAppointments,
-  initialPatients,
-  initialRevenueSummary,
-  initialPathologySamples,
-} from "@/fixtures/dashboard";
-import { Appointment, PatientRecord, PrescriptionRecord } from "@/components/admin/types";
+import { Appointment, PatientRecord, RevenueSummary } from "@/components/admin/types";
+import { useClinicData } from "@/lib/use-clinic-data";
 import AdminOverviewTab from "@/components/admin/tabs/AdminOverviewTab";
 import AdminBookAppointmentModal from "@/components/admin/AdminBookAppointmentModal";
 import PrescriptionModal from "@/components/admin/PrescriptionModal";
@@ -16,11 +11,19 @@ import PatientHistoryModal from "@/components/admin/PatientHistoryModal";
 
 export default function OverviewPage() {
   const router = useRouter();
-
-  const [appointments, setAppointments] = useState<Appointment[]>(initialAppointments);
-  const [patients, setPatients] = useState<PatientRecord[]>(initialPatients);
-  const [revenueSummary] = useState(initialRevenueSummary);
-  const [pathologySamples] = useState(initialPathologySamples);
+  const data = useClinicData("overview");
+  const emptyRevenue: RevenueSummary = {
+    totalRevenue: 0,
+    todayRevenue: 0,
+    thisMonthRevenue: 0,
+    thisYearRevenue: 0,
+    pendingReceivables: 0,
+    paymentMethods: [],
+    reasonBreakdown: [],
+    daily: [],
+    monthly: [],
+    yearly: [],
+  };
 
   // Modals
   const [showWalkInModal, setShowWalkInModal] = useState(false);
@@ -33,29 +36,45 @@ export default function OverviewPage() {
     setTimeout(() => setToast(""), 2800);
   }
 
-  function handleAddAppointment(newAppt: Appointment) {
-    setAppointments((prev) => [newAppt, ...prev]);
+  async function handleAddAppointment(newAppt: Appointment) {
+    const saved = await data.addAppointment(newAppt);
+    if (!saved) {
+      showToast("The appointment could not be saved. Check the error message and try again.");
+      return;
+    }
     setShowWalkInModal(false);
     showToast(`Walk-in appointment added for ${newAppt.patientName}`);
   }
 
+  if (data.loading) {
+    return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
+  }
+
   return (
     <>
+      {data.error && (
+        <div
+          role="alert"
+          className="admin-alert alert-error"
+          style={{ marginBottom: 16, whiteSpace: "pre-line" }}
+        >
+          {data.error}
+        </div>
+      )}
       <AdminOverviewTab
-        appointments={appointments}
-        patients={patients}
-        revenueSummary={revenueSummary}
-        pathologySamples={pathologySamples}
-        onQuickBook={() => setShowWalkInModal(true)}
-        onPrescribe={(appt) => setRxTarget(appt)}
-        onOpenHistory={(patient) => setHistoryTarget(patient)}
+        appointments={data.appointments}
+        patients={data.patients}
+        revenueSummary={data.revenueSummary || emptyRevenue}
+        pathologySamples={data.pathologySamples}
+        availabilityOverrideCount={data.availabilityOverrides.length}
         onNavigateTab={(tabId) => router.push(`/app/${tabId}`)}
       />
 
       {/* Walk-in Modal */}
       {showWalkInModal && (
         <AdminBookAppointmentModal
-          initialDate="2026-11-27"
+          initialDate={new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date())}
+          doctors={data.doctors}
           onClose={() => setShowWalkInModal(false)}
           onBook={handleAddAppointment}
         />
@@ -65,10 +84,16 @@ export default function OverviewPage() {
       {rxTarget && (
         <PrescriptionModal
           appointment={rxTarget}
+          medicineOptions={data.medicines}
           onClose={() => setRxTarget(null)}
-          onSave={(rx) => {
+          onSave={async (rx) => {
+            if (!(await data.savePrescription(rx))) {
+              showToast("The prescription could not be saved. Check the error message and try again.");
+              return false;
+            }
             setRxTarget(null);
-            showToast(`Prescription saved and sent for ${rx.patientName}`);
+            showToast(`Prescription saved for ${rx.patientName}`);
+            return true;
           }}
         />
       )}
@@ -77,24 +102,40 @@ export default function OverviewPage() {
       {historyTarget && (
         <PatientHistoryModal
           patient={historyTarget}
+          appointments={data.appointments}
+          pathologySamples={data.pathologySamples}
           onClose={() => setHistoryTarget(null)}
+          onUpdatePatient={async (updated) => {
+            const patient = updated.id ? updated : { ...updated, id: `PAT-${Date.now()}` };
+            if (updated.id) {
+              const saved = await data.updatePatient(patient);
+              if (saved) setHistoryTarget(patient);
+              else showToast("Clinical records could not be saved.");
+              return saved;
+            }
+            const created = await data.createPatient(patient);
+            if (created) setHistoryTarget(created);
+            else showToast("Clinical records could not be saved.");
+            return Boolean(created);
+          }}
           onPrescribe={(p) => {
             setHistoryTarget(null);
             setRxTarget({
-              id: `A-${Date.now()}`,
-              date: "2026-11-27",
+              id: "",
+              date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
               time: "12:00",
               patientName: p.name,
               patientPhone: p.phone,
+              patientEmail: p.email,
               patientAge: p.age,
               patientGender: p.gender,
-              doctorName: "Dr. Tejas Kolhe",
-              doctorSlug: "tejas-kolhe",
+              doctorName: data.user?.name || "Unassigned",
+              doctorSlug: data.user?.doctorSlug || "",
               visitType: "Follow-up",
               consultationMode: "In-Clinic (Offline)",
               status: "confirmed",
               paymentStatus: "paid",
-              fee: 800,
+              fee: 0,
             });
           }}
         />

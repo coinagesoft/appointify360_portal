@@ -16,28 +16,29 @@ type EntitlementsValue = {
 
 export const EntitlementsContext = createContext<EntitlementsValue | null>(null);
 
-export function EntitlementsProvider({ children }: { children: React.ReactNode }) {
+export function EntitlementsProvider({
+  children,
+  clinicName,
+  doctorName,
+}: {
+  children: React.ReactNode;
+  clinicName: string;
+  doctorName: string;
+}) {
   const [plan, setPlanState] = useState<PlanName>("Solo");
   const [role, setRoleState] = useState<RoleName>("Doctor");
-  const [clinicName, setClinicName] = useState("Dr. Kolhe Heart & Health Clinic");
-  const [doctorName, setDoctorName] = useState("Dr. Tejas Kolhe");
 
   useEffect(() => {
     try {
       const savedPlan = localStorage.getItem("appointify_plan") as PlanName;
       const savedRole = localStorage.getItem("appointify_role") as RoleName;
-      const savedReg = localStorage.getItem("appointify_registration");
 
       if (savedPlan === "Solo" || savedPlan === "Multi" || savedPlan === "Full") {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setPlanState(savedPlan);
       }
       if (savedRole === "Doctor" || savedRole === "Receptionist" || savedRole === "Pharmacist") {
         setRoleState(savedRole);
-      }
-      if (savedReg) {
-        const reg = JSON.parse(savedReg);
-        if (reg.clinic) setClinicName(reg.clinic);
-        if (reg.doctor) setDoctorName(reg.doctor);
       }
     } catch {
       // fallback to defaults

@@ -2,11 +2,11 @@
 
 import React from "react";
 import DoctorBadge from "./DoctorBadge";
-import { initialDoctors } from "@/fixtures/dashboard";
 
 interface DoctorCellProps {
   doctorSlug: string;
   doctorName: string;
+  doctors?: { name: string; slug: string }[];
   canChange?: boolean;
   onChangeDoctor?: (doctorSlug: string) => void;
 }
@@ -14,10 +14,11 @@ interface DoctorCellProps {
 export default function DoctorCell({
   doctorSlug,
   doctorName,
+  doctors = [],
   canChange = false,
   onChangeDoctor,
 }: DoctorCellProps) {
-  if (canChange && onChangeDoctor) {
+  if (canChange && onChangeDoctor && doctors.length > 0) {
     return (
       <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
         <DoctorBadge doctorSlug={doctorSlug} doctorName={doctorName} size="sm" />
@@ -34,7 +35,10 @@ export default function DoctorCell({
             cursor: "pointer",
           }}
         >
-          {initialDoctors.map((doc) => (
+          {!doctors.some((doctor) => doctor.slug === doctorSlug) && (
+            <option value={doctorSlug}>{doctorName || "Not assigned"}</option>
+          )}
+          {doctors.map((doc) => (
             <option key={doc.slug} value={doc.slug}>
               {doc.name}
             </option>

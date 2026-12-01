@@ -3,63 +3,70 @@
 import React, { useState } from "react";
 import { Appointment } from "./types";
 import { useEntitlements } from "@/lib/entitlements-context";
-import { initialDoctors } from "@/fixtures/dashboard";
-import { IconCross, IconCalendar, IconClock, IconVideo, IconBuilding } from "./AdminIcons";
+import { IconCross, IconVideo, IconBuilding } from "./AdminIcons";
 
 interface AdminBookAppointmentModalProps {
   initialDate?: string;
+  doctors: { name: string; slug: string }[];
   onClose: () => void;
   onBook: (appointment: Appointment) => void;
 }
 
 export default function AdminBookAppointmentModal({
   initialDate,
+  doctors,
   onClose,
   onBook,
 }: AdminBookAppointmentModalProps) {
-  const { plan, canAccess } = useEntitlements();
+  const { canAccess } = useEntitlements();
 
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
   const [patientEmail, setPatientEmail] = useState("");
-  const [patientAge, setPatientAge] = useState("32");
-  const [patientGender, setPatientGender] = useState<"Male" | "Female" | "Other">("Male");
-  const [doctorSlug, setDoctorSlug] = useState(initialDoctors[0].slug);
+  const [patientAge, setPatientAge] = useState("");
+  const [patientGender, setPatientGender] = useState<"Male" | "Female" | "Other" | "Not recorded">("Not recorded");
+  const [doctorSlug, setDoctorSlug] = useState(doctors[0]?.slug || "");
   const [visitType, setVisitType] = useState<"First Visit" | "Follow-up">("First Visit");
   const [consultationMode, setConsultationMode] = useState<"In-Clinic (Offline)" | "Online Video (Google Meet)">("In-Clinic (Offline)");
-  const [date, setDate] = useState(initialDate || "2026-11-27");
-  const [time, setTime] = useState("12:30");
-  const [paymentMethod, setPaymentMethod] = useState<"Cash" | "UPI" | "Card">("Cash");
+  const [date, setDate] = useState(initialDate || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()));
+  const [time, setTime] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"Cash" | "UPI" | "Card" | "Pending">("Pending");
   const [paymentStatus, setPaymentStatus] = useState<"paid" | "pending">("pending");
+  const [fee, setFee] = useState("");
+  const [meetLink, setMeetLink] = useState("");
   const [notes, setNotes] = useState("");
 
-  const selectedDoctor = initialDoctors.find((d) => d.slug === doctorSlug) || initialDoctors[0];
+  const selectedDoctor = doctors.find((doctor) => doctor.slug === doctorSlug);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!patientName.trim() || !patientPhone.trim()) {
-      alert("Please provide patient name and phone number");
+    if (!patientName.trim() || !patientPhone.trim() || !patientEmail.trim() || !fee.trim() || !selectedDoctor) {
+      alert("Please provide patient name, phone, email, fee, and an attending doctor.");
+      return;
+    }
+    if (consultationMode.includes("Online") && !meetLink.trim()) {
+      alert("Enter the scheduled Google Meet link before confirming an online appointment.");
       return;
     }
 
     const newAppt: Appointment = {
-      id: `A-${Math.floor(100 + Math.random() * 900)}`,
+      id: "",
       date,
       time,
       patientName: patientName.trim(),
       patientPhone: patientPhone.trim(),
-      patientEmail: patientEmail.trim() || undefined,
-      patientAge: parseInt(patientAge, 10) || 30,
+      patientEmail: patientEmail.trim(),
+      patientAge: patientAge.trim() ? parseInt(patientAge, 10) : 0,
       patientGender,
       doctorName: selectedDoctor.name,
       doctorSlug: selectedDoctor.slug,
       visitType,
       consultationMode,
-      meetLink: consultationMode.includes("Online") ? `https://meet.google.com/doc-${Date.now().toString().slice(-4)}` : undefined,
+      meetLink: consultationMode.includes("Online") ? meetLink.trim() : undefined,
       status: "confirmed",
       paymentStatus,
-      paymentMethod,
-      fee: consultationMode.includes("Online") ? 800 : 650,
+      paymentMethod: paymentStatus === "pending" ? "Pending" : paymentMethod,
+      fee: Number(fee),
       notes: notes.trim() || undefined,
     };
 
@@ -93,12 +100,12 @@ export default function AdminBookAppointmentModal({
 
         <form onSubmit={handleSubmit} style={{ padding: "20px 24px" }}>
           {/* Patient Details */}
-          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "14px", marginBottom: "14px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1.2fr", gap: "14px", marginBottom: "14px" }}>
             <div className="field">
               <label>Patient Full Name *</label>
               <input
                 className="input"
-                placeholder="e.g. Rahul Sharma"
+                placeholder="Enter patient name"
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
                 required
@@ -108,9 +115,21 @@ export default function AdminBookAppointmentModal({
               <label>Phone Number *</label>
               <input
                 className="input"
-                placeholder="10-digit mobile"
+                type="tel"
+                placeholder="Enter phone number"
                 value={patientPhone}
                 onChange={(e) => setPatientPhone(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Email *</label>
+              <input
+                className="input"
+                type="email"
+                placeholder="Enter patient email"
+                value={patientEmail}
+                onChange={(e) => setPatientEmail(e.target.value)}
                 required
               />
             </div>
@@ -122,6 +141,8 @@ export default function AdminBookAppointmentModal({
               <input
                 className="input"
                 type="number"
+                min="0"
+                placeholder="Not recorded"
                 value={patientAge}
                 onChange={(e) => setPatientAge(e.target.value)}
               />
@@ -131,8 +152,9 @@ export default function AdminBookAppointmentModal({
               <select
                 className="select"
                 value={patientGender}
-                onChange={(e) => setPatientGender(e.target.value as any)}
+                onChange={(e) => setPatientGender(e.target.value as "Male" | "Female" | "Other" | "Not recorded")}
               >
+                <option value="Not recorded">Not recorded</option>
                 <option value="Male">Male</option>
                 <option value="Female">Female</option>
                 <option value="Other">Other</option>
@@ -143,7 +165,7 @@ export default function AdminBookAppointmentModal({
               <select
                 className="select"
                 value={visitType}
-                onChange={(e) => setVisitType(e.target.value as any)}
+                onChange={(e) => setVisitType(e.target.value as "First Visit" | "Follow-up")}
               >
                 <option value="First Visit">First Visit</option>
                 <option value="Follow-up">Follow-up</option>
@@ -161,15 +183,15 @@ export default function AdminBookAppointmentModal({
                 </span>
               )}
             </div>
-            {canAccess("multiDoctor") ? (
+            {canAccess("multiDoctor") && doctors.length > 1 ? (
               <select
                 className="select"
                 value={doctorSlug}
                 onChange={(e) => setDoctorSlug(e.target.value)}
               >
-                {initialDoctors.map((doc) => (
+                {doctors.map((doc) => (
                   <option key={doc.slug} value={doc.slug}>
-                    {doc.name} — {doc.specialty}
+                    {doc.name}
                   </option>
                 ))}
               </select>
@@ -185,7 +207,7 @@ export default function AdminBookAppointmentModal({
                   fontWeight: 600,
                 }}
               >
-                🩺 {initialDoctors[0].name} ({initialDoctors[0].specialty})
+                {selectedDoctor ? `🩺 ${selectedDoctor.name}` : "No active doctor is configured."}
               </div>
             )}
           </div>
@@ -252,6 +274,20 @@ export default function AdminBookAppointmentModal({
             </div>
           </div>
 
+          {consultationMode.includes("Online") && (
+            <div className="field" style={{ marginBottom: "14px" }}>
+              <label>Scheduled Google Meet Link *</label>
+              <input
+                className="input"
+                type="url"
+                placeholder="Paste the actual meeting link"
+                value={meetLink}
+                onChange={(e) => setMeetLink(e.target.value)}
+                required
+              />
+            </div>
+          )}
+
           {/* Date & Time Slot */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", marginBottom: "14px" }}>
             <div className="field">
@@ -277,14 +313,15 @@ export default function AdminBookAppointmentModal({
           </div>
 
           {/* Payment & Billing */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", marginBottom: "16px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "14px", marginBottom: "16px" }}>
             <div className="field">
               <label>Payment Method</label>
               <select
                 className="select"
                 value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as any)}
+                onChange={(e) => setPaymentMethod(e.target.value as "Cash" | "UPI" | "Card" | "Pending")}
               >
+                <option value="Pending">Not recorded</option>
                 <option value="Cash">Cash at Clinic</option>
                 <option value="UPI">UPI / QR Code</option>
                 <option value="Card">Debit / Credit Card</option>
@@ -295,11 +332,28 @@ export default function AdminBookAppointmentModal({
               <select
                 className="select"
                 value={paymentStatus}
-                onChange={(e) => setPaymentStatus(e.target.value as any)}
+                onChange={(e) => {
+                  const status = e.target.value as "paid" | "pending";
+                  setPaymentStatus(status);
+                  if (status === "pending") setPaymentMethod("Pending");
+                  else if (paymentMethod === "Pending") setPaymentMethod("Cash");
+                }}
               >
                 <option value="pending">Pending Settlement</option>
-                <option value="paid">Paid & Settled (₹{consultationMode.includes("Online") ? 800 : 650})</option>
+                <option value="paid">Paid & Settled (₹{fee || "0"})</option>
               </select>
+            </div>
+            <div className="field">
+              <label>Consultation Fee (₹) *</label>
+              <input
+                className="input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={fee}
+                onChange={(e) => setFee(e.target.value)}
+                required
+              />
             </div>
           </div>
 
@@ -325,6 +379,7 @@ export default function AdminBookAppointmentModal({
               type="submit"
               className="btn btn-primary"
               style={{ background: "var(--secondary)", color: "#fff", border: "none" }}
+              disabled={!selectedDoctor}
             >
               Confirm Appointment
             </button>

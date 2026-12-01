@@ -1,10 +1,25 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { PatientRecord } from "../types";
+import {
+  Appointment,
+  MedicineInventoryItem,
+  PathologySample,
+  PatientRecord,
+  PrescriptionRecord,
+} from "../types";
 import PatientHistoryModal from "../PatientHistoryModal";
 import PrescriptionModal from "../PrescriptionModal";
 import {
+  IconUsers,
+  IconArrowRight,
+  IconSearch,
+  IconFilter,
+  IconPhone,
+  IconMail,
+  IconCalendar,
+  IconTable,
+  IconGrid,
   IconPlus,
   IconCross,
   IconCheck,
@@ -14,17 +29,60 @@ import {
 
 interface AdminPatientsTabProps {
   patients: PatientRecord[];
-  onAddPatient: (patient: PatientRecord) => void;
-  onUpdatePatient: (updated: PatientRecord) => void;
+  appointments: Appointment[];
+  pathologySamples: PathologySample[];
+  medicines: MedicineInventoryItem[];
+  onAddPatient: (patient: PatientRecord) => Promise<boolean>;
+  onUpdatePatient: (updated: PatientRecord) => Promise<boolean>;
+  onSavePrescription: (prescription: PrescriptionRecord) => Promise<boolean>;
 }
+
+const TODAY = new Date();
+
+function parseDate(value?: string): Date | null {
+  if (!value) return null;
+  const d = new Date(value.replace(/\(.*?\)/g, "").trim());
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function formatReadableDate(value?: string) {
+  if (!value) return "—";
+  const d = parseDate(value);
+  if (!d) return value;
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+type FollowUpState = "overdue" | "today" | "soon" | "upcoming";
+
+function followUpInfo(value?: string): { state: FollowUpState; label: string; days: number } | null {
+  const d = parseDate(value);
+  if (!d) return null;
+  const diff = Math.round((d.getTime() - TODAY.getTime()) / 86_400_000);
+  if (diff < 0) return { state: "overdue", label: `Overdue by ${-diff} day${diff === -1 ? "" : "s"}`, days: diff };
+  if (diff === 0) return { state: "today", label: "Due today", days: diff };
+  if (diff <= 7) return { state: "soon", label: diff === 1 ? "Tomorrow" : `In ${diff} days`, days: diff };
+  return { state: "upcoming", label: `In ${diff} days`, days: diff };
+}
+
+type FrequencyFilter = "all" | "repeat" | "first";
+type FollowUpFilter = "all" | "any" | "due-week" | "overdue";
+type SortValue = "latest" | "oldest" | "visits" | "balance" | "name" | "followup";
 
 export default function AdminPatientsTab({
   patients,
+  appointments,
+  pathologySamples,
+  medicines,
   onAddPatient,
   onUpdatePatient,
+  onSavePrescription,
 }: AdminPatientsTabProps) {
   const [search, setSearch] = useState("");
+  const [frequencyFilter, setFrequencyFilter] = useState<FrequencyFilter>("all");
   const [bloodGroupFilter, setBloodGroupFilter] = useState("all");
+  const [followUpFilter, setFollowUpFilter] = useState<FollowUpFilter>("all");
+  const [sortBy, setSortBy] = useState<SortValue>("latest");
+  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
   const [drawerPatient, setDrawerPatient] = useState<PatientRecord | null>(null);
   const [emrPatient, setEmrPatient] = useState<PatientRecord | null>(null);
@@ -35,9 +93,9 @@ export default function AdminPatientsTab({
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newEmail, setNewEmail] = useState("");
-  const [newAge, setNewAge] = useState("30");
-  const [newGender, setNewGender] = useState<"Male" | "Female" | "Other">("Male");
-  const [newBloodGroup, setNewBloodGroup] = useState("O+");
+  const [newAge, setNewAge] = useState("");
+  const [newGender, setNewGender] = useState<"Male" | "Female" | "Other" | "Not recorded">("Not recorded");
+  const [newBloodGroup, setNewBloodGroup] = useState("");
   const [newAddress, setNewAddress] = useState("");
 
   function showToast(msg: string) {
@@ -45,121 +103,293 @@ export default function AdminPatientsTab({
     setTimeout(() => setToastMessage(""), 2800);
   }
 
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    frequencyFilter !== "all" ||
+    bloodGroupFilter !== "all" ||
+    followUpFilter !== "all" ||
+    sortBy !== "latest";
+
+  function handleResetFilters() {
+    setSearch("");
+    setFrequencyFilter("all");
+    setBloodGroupFilter("all");
+    setFollowUpFilter("all");
+    setSortBy("latest");
+  }
+
   const filtered = useMemo(() => {
-    return patients.filter((p) => {
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matches =
+    let result = [...patients];
+    const q = search.trim().toLowerCase();
+
+    if (q) {
+      result = result.filter(
+        (p) =>
           p.name.toLowerCase().includes(q) ||
           p.phone.includes(q) ||
           p.email.toLowerCase().includes(q) ||
-          p.address.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
-      if (bloodGroupFilter !== "all" && p.bloodGroup !== bloodGroupFilter) {
-        return false;
-      }
-      return true;
-    });
-  }, [patients, search, bloodGroupFilter]);
+          p.address.toLowerCase().includes(q)
+      );
+    }
 
-  function handleCreatePatient(e: React.FormEvent) {
+    if (frequencyFilter === "repeat") result = result.filter((p) => p.totalVisits > 1);
+    else if (frequencyFilter === "first") result = result.filter((p) => p.totalVisits === 1);
+
+    if (bloodGroupFilter !== "all") result = result.filter((p) => p.bloodGroup === bloodGroupFilter);
+
+    if (followUpFilter !== "all") {
+      result = result.filter((p) => {
+        const f = followUpInfo(p.nextFollowUpDate);
+        if (!f) return false;
+        if (followUpFilter === "any") return true;
+        if (followUpFilter === "overdue") return f.state === "overdue";
+        return f.state === "today" || f.state === "soon"; // due-week
+      });
+    }
+
+    const lastVisit = (p: PatientRecord) => parseDate(p.lastVisitDate)?.getTime() ?? 0;
+    const followUpTime = (p: PatientRecord) =>
+      parseDate(p.nextFollowUpDate)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+
+    result.sort((a, b) => {
+      switch (sortBy) {
+        case "latest":
+          return lastVisit(b) - lastVisit(a);
+        case "oldest":
+          return lastVisit(a) - lastVisit(b);
+        case "visits":
+          return b.totalVisits - a.totalVisits;
+        case "balance":
+          return b.outstandingBalance - a.outstandingBalance;
+        case "name":
+          return a.name.localeCompare(b.name);
+        case "followup":
+          return followUpTime(a) - followUpTime(b);
+        default:
+          return 0;
+      }
+    });
+
+    return result;
+  }, [patients, search, frequencyFilter, bloodGroupFilter, followUpFilter, sortBy]);
+
+  async function handleCreatePatient(e: React.FormEvent) {
     e.preventDefault();
-    if (!newName.trim() || !newPhone.trim()) return;
+    if (!newName.trim() || !newPhone.trim() || !newEmail.trim()) {
+      showToast("Enter the patient's name, phone, and email.");
+      return;
+    }
 
     const newRecord: PatientRecord = {
       id: `PAT-${Date.now().toString().slice(-4)}`,
       name: newName.trim(),
       phone: newPhone.trim(),
-      email: newEmail.trim() || `${newName.toLowerCase().replace(/\s+/g, ".")}@example.com`,
-      age: parseInt(newAge, 10) || 30,
+      email: newEmail.trim(),
+      age: parseInt(newAge, 10) || 0,
       gender: newGender,
       bloodGroup: newBloodGroup,
-      address: newAddress.trim() || "Pune, Maharashtra",
-      lastVisitDate: "27 Nov 2026 (New)",
-      totalVisits: 1,
+      address: newAddress.trim(),
+      lastVisitDate: "",
+      totalVisits: 0,
       outstandingBalance: 0,
-      vitalsHistory: [
-        {
-          id: `VIT-${Date.now()}`,
-          date: "27 Nov 2026",
-          bpSystolic: 120,
-          bpDiastolic: 80,
-          pulse: 72,
-          temperature: 98.6,
-          spO2: 99,
-          respiratoryRate: 16,
-          weightKg: 68,
-          heightCm: 170,
-          bmi: 23.5,
-          recordedBy: "Receptionist Desk",
-        },
-      ],
+      vitalsHistory: [],
       medicalHistory: {
         allergies: [],
         chronicConditions: [],
         pastSurgeries: [],
         familyHistory: [],
-        lifestyleHabits: ["Non-smoker"],
+        lifestyleHabits: [],
         currentMedications: [],
         bloodGroup: newBloodGroup,
       },
       visitNotes: [],
     };
 
-    onAddPatient(newRecord);
+    const saved = await onAddPatient(newRecord);
+    if (!saved) {
+      showToast("Could not save patient. Check the error message and try again.");
+      return;
+    }
     setShowAddPatientModal(false);
     showToast(`Patient profile created for ${newRecord.name}`);
     setNewName("");
     setNewPhone("");
     setNewEmail("");
+    setNewAge("");
     setNewAddress("");
+    setNewGender("Not recorded");
+    setNewBloodGroup("");
   }
 
   return (
     <div className="tab-pane-fade">
-      {/* Header Row */}
-      <div className="directory-header-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16, marginBottom: 20 }}>
+      <style>{`
+        .directory-toolbar-grid { grid-template-columns: 2fr 1.1fr 1.1fr 1.15fr 1.25fr; }
+        @media (max-width: 1200px) { .directory-toolbar-grid { grid-template-columns: 1fr 1fr; } }
+        @media (max-width: 680px) { .directory-toolbar-grid { grid-template-columns: 1fr; } }
+        .fu-cell { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+        .fu-cell strong { font-size: 13px; color: var(--primary-dark); }
+        .fu-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
+        .fu-badge.overdue { background: #fee2e2; color: #b91c1c; }
+        .fu-badge.today { background: #ffedd5; color: #c2410c; }
+        .fu-badge.soon { background: #fef3c7; color: #92400e; }
+        .fu-badge.upcoming { background: #e0f2fe; color: #0369a1; }
+      `}</style>
+
+      {/* Directory Page Heading */}
+      <div className="directory-header-row">
         <div>
-          <h3 className="section-title">Patients Directory</h3>
+          <h3 className="section-title">Patient Directory &amp; Clinical Records</h3>
           <p className="section-subtitle">
-            Search patient profiles, inspect clinical EMR history, and manage follow-up schedules.
+            Manage comprehensive clinical consultation history, digital prescriptions, and patient records.
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn-quick-leave"
-          onClick={() => setShowAddPatientModal(true)}
-        >
-          <IconPlus size={15} />
-          <span>Add New Patient</span>
-        </button>
+        <div className="appt-header-actions">
+          {/* View Mode Toggle */}
+          <div className="view-mode-toggle" role="group" aria-label="Switch view mode">
+            <button
+              type="button"
+              className={`btn-view-toggle ${viewMode === "table" ? "active" : ""}`}
+              onClick={() => setViewMode("table")}
+              title="Tabular View (Recommended)"
+            >
+              <IconTable size={15} />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              className={`btn-view-toggle ${viewMode === "cards" ? "active" : ""}`}
+              onClick={() => setViewMode("cards")}
+              title="Grid Cards View"
+            >
+              <IconGrid size={15} />
+              <span>Cards</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn-admin-primary"
+            title="Register a new patient"
+            onClick={() => setShowAddPatientModal(true)}
+          >
+            <IconPlus />
+            <span>Add New Patient</span>
+          </button>
+        </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="table-controls-bar">
-        <div className="search-box-wrap">
-          <input
-            className="admin-search-input"
-            placeholder="Search patient by name, mobile, email, or city..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+      {/* Search and Filters Toolbar Card */}
+      <div className="directory-toolbar-card">
+        <div className="directory-toolbar-grid">
+          {/* 1. Live Search Input */}
+          <div className="search-input-wrap">
+            <span className="search-icon-box" aria-hidden="true">
+              <IconSearch size={16} />
+            </span>
+            <input
+              type="text"
+              className="directory-search-input"
+              placeholder="Search by name, phone, email or city..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <button
+                type="button"
+                className="btn-clear-search"
+                onClick={() => setSearch("")}
+                title="Clear search query"
+              >
+                <IconCross />
+              </button>
+            )}
+          </div>
+
+          {/* 2. Frequency Filter */}
+          <div className="filter-select-wrap">
+            <span className="filter-icon-box" aria-hidden="true">
+              <IconFilter size={14} />
+            </span>
+            <select
+              className="directory-filter-select"
+              value={frequencyFilter}
+              onChange={(e) => setFrequencyFilter(e.target.value as FrequencyFilter)}
+            >
+              <option value="all">All Patients ({patients.length})</option>
+              <option value="repeat">Repeat Patients (2+ visits)</option>
+              <option value="first">New Patients (1st visit)</option>
+            </select>
+          </div>
+
+          {/* 3. Blood Group Filter */}
+          <div className="filter-select-wrap">
+            <span className="filter-icon-box" aria-hidden="true">
+              <IconFilter size={14} />
+            </span>
+            <select
+              className="directory-filter-select"
+              value={bloodGroupFilter}
+              onChange={(e) => setBloodGroupFilter(e.target.value)}
+            >
+              <option value="all">All Blood Groups</option>
+              <option value="A+">A+</option>
+              <option value="B+">B+</option>
+              <option value="O+">O+</option>
+              <option value="AB+">AB+</option>
+              <option value="O-">O-</option>
+            </select>
+          </div>
+
+          {/* 4. Follow-up Filter */}
+          <div className="filter-select-wrap">
+            <span className="filter-icon-box" aria-hidden="true">
+              <IconCalendar size={14} />
+            </span>
+            <select
+              className="directory-filter-select"
+              value={followUpFilter}
+              onChange={(e) => setFollowUpFilter(e.target.value as FollowUpFilter)}
+            >
+              <option value="all">Follow-up: Any</option>
+              <option value="any">Has a follow-up date</option>
+              <option value="due-week">Due in the next 7 days</option>
+              <option value="overdue">Overdue follow-ups</option>
+            </select>
+          </div>
+
+          {/* 5. Sort Order */}
+          <div className="filter-select-wrap">
+            <select
+              className="directory-filter-select sort-select"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortValue)}
+            >
+              <option value="latest">Sort: Latest Visit First</option>
+              <option value="oldest">Sort: Oldest Visit First</option>
+              <option value="visits">Sort: Most Consultations</option>
+              <option value="balance">Sort: Highest Balance</option>
+              <option value="name">Sort: Name (A to Z)</option>
+              <option value="followup">Sort: Follow-up Date (nearest)</option>
+            </select>
+          </div>
         </div>
 
-        <select
-          className="admin-select"
-          value={bloodGroupFilter}
-          onChange={(e) => setBloodGroupFilter(e.target.value)}
-        >
-          <option value="all">All Blood Groups</option>
-          <option value="A+">A+</option>
-          <option value="B+">B+</option>
-          <option value="O+">O+</option>
-          <option value="AB+">AB+</option>
-          <option value="O-">O-</option>
-        </select>
+        {/* Results Counter & Reset Action */}
+        <div className="directory-results-row">
+          <div className="results-count-text">
+            Showing <strong>{filtered.length}</strong> of <strong>{patients.length}</strong> registered patient
+            {patients.length === 1 ? "" : "s"}
+          </div>
+
+          {hasActiveFilters && (
+            <button type="button" className="btn-reset-filters" onClick={handleResetFilters}>
+              <IconCross />
+              <span>Reset All Filters</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {toastMessage && (
@@ -182,105 +412,239 @@ export default function AdminPatientsTab({
         </div>
       )}
 
-      {/* Patients Table Card */}
-      <div className="admin-table-card">
-        <div className="card-table-title-bar">
-          <h4 className="widget-title" style={{ margin: 0, fontSize: 16 }}>
-            Registered Patients ({filtered.length})
-          </h4>
-          <span className="results-total-sub">Click patient name or EMR button to inspect vitals &amp; history</span>
+      {/* Main Patient Directory Content */}
+      {patients.length === 0 ? (
+        <div className="admin-table-card">
+          <div className="admin-empty-state">
+            <div className="admin-empty-icon">
+              <IconUsers size={28} />
+            </div>
+            <h4>No Registered Patients Yet</h4>
+            <p>
+              Patient profiles are automatically generated and linked by phone/email as soon as appointments are booked.
+            </p>
+          </div>
         </div>
-
-        <div className="table-responsive">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Patient</th>
-                <th>Age / Gender</th>
-                <th>Blood</th>
-                <th>Contact</th>
-                <th>Last Visit</th>
-                <th>Visits</th>
-                <th>Balance</th>
-                <th>Follow-up</th>
-                <th className="th-actions">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((patient) => (
-                <tr key={patient.id}>
-                  <td>
-                    <div className="cell-patient">
-                      <button
-                        type="button"
-                        className="patient-name-link"
-                        onClick={() => setEmrPatient(patient)}
-                      >
-                        {patient.name}
-                      </button>
-                      <span className="patient-meta">{patient.address}</span>
-                    </div>
-                  </td>
-                  <td>{patient.age} yrs &bull; {patient.gender}</td>
-                  <td>
-                    <span className="reason-pill" style={{ background: "#FFF1F2", color: "#E11D48" }}>
-                      {patient.bloodGroup || "O+"}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="cell-patient">
-                      <strong>{patient.phone}</strong>
-                      <span className="patient-email">{patient.email}</span>
-                    </div>
-                  </td>
-                  <td>{patient.lastVisitDate}</td>
-                  <td><strong>{patient.totalVisits}</strong></td>
-                  <td>
-                    <span className={`payment-pill ${patient.outstandingBalance > 0 ? "pill-pending" : "pill-paid"}`}>
-                      ₹{patient.outstandingBalance}
-                    </span>
-                  </td>
-                  <td>
-                    {patient.nextFollowUpDate ? (
-                      <span className="reason-pill">{patient.nextFollowUpDate}</span>
-                    ) : (
-                      <span style={{ color: "var(--muted)" }}>—</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="cell-actions-wrap">
-                      <button
-                        type="button"
-                        className="action-pill action-pill-rx"
-                        onClick={() => setRxPatient(patient)}
-                      >
-                        <IconPill size={13} />
-                        <span>Rx</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="action-pill action-pill-notes"
-                        onClick={() => setEmrPatient(patient)}
-                      >
-                        <IconFileText size={13} />
-                        <span>EMR</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-reload"
-                        style={{ padding: "5px 10px", fontSize: 12 }}
-                        onClick={() => setDrawerPatient(patient)}
-                      >
-                        Details
-                      </button>
-                    </div>
-                  </td>
+      ) : filtered.length === 0 ? (
+        <div className="admin-table-card">
+          <div className="admin-empty-state">
+            <div className="admin-empty-icon">
+              <IconSearch size={28} />
+            </div>
+            <h4>No Matching Patients Found</h4>
+            <p>
+              {search.trim()
+                ? <>No patient records match your current search &quot;{search}&quot; or selected filters.</>
+                : "No patient records match your selected filters."}
+            </p>
+            <button type="button" className="btn-empty-reset" onClick={handleResetFilters}>
+              Clear Search &amp; Show All Patients
+            </button>
+          </div>
+        </div>
+      ) : viewMode === "table" ? (
+        /* 1. Tabular View (Default) */
+        <div className="admin-table-card">
+          <div className="table-responsive">
+            <table className="admin-table patients-directory-table">
+              <thead>
+                <tr>
+                  <th style={{ minWidth: "220px" }}>Patient</th>
+                  <th style={{ minWidth: "220px" }}>Contact Details</th>
+                  <th style={{ minWidth: "140px" }}>Consultations</th>
+                  <th style={{ minWidth: "160px" }}>Latest Consultation</th>
+                  <th style={{ minWidth: "150px" }}>Next Follow-up</th>
+                  <th style={{ minWidth: "130px" }}>Balance</th>
+                  <th style={{ minWidth: "150px", textAlign: "right" }}>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((patient) => {
+                  const followUp = followUpInfo(patient.nextFollowUpDate);
+
+                  return (
+                    <tr
+                      key={patient.id}
+                      className="patient-table-row"
+                      onClick={() => setDrawerPatient(patient)}
+                      title="Click row to open patient profile summary"
+                    >
+                      {/* Patient Avatar & Name */}
+                      <td>
+                        <div className="patient-cell-profile">
+                          <div className="patient-avatar-circle small-avatar">
+                            {patient.name.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="patient-profile-info">
+                            <strong className="patient-name-link">{patient.name}</strong>
+                            <div className="patient-meta-row">
+                              <span className="patient-age-badge">
+                                {patient.age ? `Age ${patient.age}` : "Age —"}
+                              </span>
+                              {patient.totalVisits > 1 && (
+                                <span className="patient-repeat-badge">Repeat</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Contact Info */}
+                      <td>
+                        <div className="patient-cell-contact">
+                          <div className="contact-item">
+                            <IconPhone size={12} />
+                            <span>{patient.phone}</span>
+                          </div>
+                          <div className="contact-item email-item" title={patient.email}>
+                            <IconMail size={12} />
+                            <span className="truncate-text">{patient.email}</span>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Total Consultations */}
+                      <td>
+                        <div className="patient-cell-visits">
+                          <span className="visits-count-pill">
+                            {patient.totalVisits} Visit{patient.totalVisits === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Latest Consultation */}
+                      <td>
+                        {patient.lastVisitDate ? (
+                          <div className="patient-cell-latest">
+                            <div className="latest-datetime">
+                              <strong>{formatReadableDate(patient.lastVisitDate)}</strong>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+
+                      {/* Next Follow-up */}
+                      <td>
+                        {patient.nextFollowUpDate ? (
+                          <div className="fu-cell">
+                            <strong>{formatReadableDate(patient.nextFollowUpDate)}</strong>
+                            {followUp && <span className={`fu-badge ${followUp.state}`}>{followUp.label}</span>}
+                          </div>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+
+                      {/* Balance */}
+                      <td>
+                        <div className="patient-cell-financial">
+                          <strong className="spend-amount">
+                            ₹{patient.outstandingBalance.toLocaleString("en-IN")}
+                          </strong>
+                          <span className="paid-count-label">
+                            {patient.outstandingBalance > 0 ? "outstanding" : "no dues"}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Actions Column */}
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          type="button"
+                          className="btn-table-history"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEmrPatient(patient);
+                          }}
+                          title="Open patient details and consultation history"
+                        >
+                          <IconFileText size={13} />
+                          <span>View Records</span>
+                          <IconArrowRight />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      ) : (
+        /* 2. Grid Cards View */
+        <div className="patients-grid">
+          {filtered.map((patient) => {
+            const followUp = followUpInfo(patient.nextFollowUpDate);
+
+            return (
+              <div
+                key={patient.id}
+                className="patient-card"
+                onClick={() => setDrawerPatient(patient)}
+              >
+                <div className="patient-card-header">
+                  <div className="patient-avatar-circle">{patient.name.slice(0, 2).toUpperCase()}</div>
+                  <div className="patient-header-details">
+                    <h4 className="patient-card-name">{patient.name}</h4>
+                    <span className="patient-card-age">Age: {patient.age || "—"}</span>
+                  </div>
+                </div>
+
+                <div className="patient-card-body">
+                  <div className="card-detail-item">
+                    <span>Phone:</span>
+                    <strong>{patient.phone}</strong>
+                  </div>
+                  <div className="card-detail-item">
+                    <span>Email:</span>
+                    <strong className="truncate-text">{patient.email}</strong>
+                  </div>
+                  <div className="card-detail-item">
+                    <span>Total Consultations:</span>
+                    <strong className="visits-highlight">{patient.totalVisits} Visits</strong>
+                  </div>
+                  <div className="card-detail-item">
+                    <span>Balance:</span>
+                    <strong className="highlight-green">₹{patient.outstandingBalance.toLocaleString("en-IN")}</strong>
+                  </div>
+                  <div className="card-detail-item">
+                    <span>Latest Visit:</span>
+                    <span>{formatReadableDate(patient.lastVisitDate)}</span>
+                  </div>
+                  <div className="card-detail-item">
+                    <span>Next Follow-up:</span>
+                    {patient.nextFollowUpDate ? (
+                      <span className="fu-cell">
+                        <strong>{formatReadableDate(patient.nextFollowUpDate)}</strong>
+                        {followUp && <span className={`fu-badge ${followUp.state}`}>{followUp.label}</span>}
+                      </span>
+                    ) : (
+                      <span>—</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="patient-card-footer">
+                  <button
+                    type="button"
+                    className="btn-view-history"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEmrPatient(patient);
+                    }}
+                  >
+                    <IconFileText size={13} />
+                    <span>View Records &amp; Rx Notes</span>
+                    <IconArrowRight />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Patient Profile Drawer */}
       {drawerPatient && (
@@ -321,9 +685,7 @@ export default function AdminPatientsTab({
                   {drawerPatient.name.split(" ").map((n) => n[0]).join("")}
                 </div>
                 <div>
-                  <strong style={{ fontSize: "16px", color: "var(--primary-dark)" }}>
-                    {drawerPatient.name}
-                  </strong>
+                  <strong style={{ fontSize: "16px", color: "var(--primary-dark)" }}>{drawerPatient.name}</strong>
                   <div style={{ fontSize: "13px", color: "var(--muted)", marginTop: "2px" }}>
                     {drawerPatient.age} Yrs · {drawerPatient.gender} · Blood: <strong>{drawerPatient.bloodGroup}</strong>
                   </div>
@@ -369,7 +731,8 @@ export default function AdminPatientsTab({
                     setRxPatient(drawerPatient);
                   }}
                 >
-                  Write Rx
+                  <IconPill size={13} />
+                  <span>Write Rx</span>
                 </button>
               </div>
             </div>
@@ -397,7 +760,7 @@ export default function AdminPatientsTab({
               <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "12px", marginBottom: "14px" }}>
                 <div className="field">
                   <label>Full Name *</label>
-                  <input className="input" placeholder="e.g. Ramesh Kadam" value={newName} onChange={(e) => setNewName(e.target.value)} required />
+                  <input className="input" placeholder="Enter patient name" value={newName} onChange={(e) => setNewName(e.target.value)} required />
                 </div>
                 <div className="field">
                   <label>Mobile Phone *</label>
@@ -412,15 +775,17 @@ export default function AdminPatientsTab({
                 </div>
                 <div className="field">
                   <label>Gender</label>
-                  <select className="select" value={newGender} onChange={(e) => setNewGender(e.target.value as any)}>
+                  <select className="select" value={newGender} onChange={(e) => setNewGender(e.target.value as "Male" | "Female" | "Other" | "Not recorded")}>
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
                     <option value="Other">Other</option>
+                    <option value="Not recorded">Not recorded</option>
                   </select>
                 </div>
                 <div className="field">
                   <label>Blood Group</label>
                   <select className="select" value={newBloodGroup} onChange={(e) => setNewBloodGroup(e.target.value)}>
+                    <option value="">Not recorded</option>
                     <option value="O+">O+</option>
                     <option value="A+">A+</option>
                     <option value="B+">B+</option>
@@ -431,13 +796,13 @@ export default function AdminPatientsTab({
               </div>
 
               <div className="field" style={{ marginBottom: "14px" }}>
-                <label>Email Address</label>
-                <input className="input" placeholder="patient@example.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
+                <label>Email Address *</label>
+                <input className="input" type="email" placeholder="patient@example.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required />
               </div>
 
               <div className="field" style={{ marginBottom: "20px" }}>
                 <label>Residential Address / City</label>
-                <input className="input" placeholder="e.g. Shivajinagar, Pune" value={newAddress} onChange={(e) => setNewAddress(e.target.value)} />
+                <input className="input" placeholder="Enter address" value={newAddress} onChange={(e) => setNewAddress(e.target.value)} />
               </div>
 
               <div className="modal-actions" style={{ justifyContent: "flex-end", gap: "10px" }}>
@@ -456,11 +821,18 @@ export default function AdminPatientsTab({
       {emrPatient && (
         <PatientHistoryModal
           patient={emrPatient}
+          appointments={appointments}
+          pathologySamples={pathologySamples}
           onClose={() => setEmrPatient(null)}
-          onUpdatePatient={(upd) => {
-            onUpdatePatient(upd);
-            setEmrPatient(upd);
-            showToast("Clinical records updated");
+          onUpdatePatient={async (upd) => {
+            const saved = await onUpdatePatient(upd);
+            if (saved) {
+              setEmrPatient(upd);
+              showToast("Clinical records updated");
+            } else {
+              showToast("Could not save clinical records.");
+            }
+            return saved;
           }}
           onPrescribe={(p) => {
             setEmrPatient(null);
@@ -471,14 +843,22 @@ export default function AdminPatientsTab({
 
       {rxPatient && (
         <PrescriptionModal
+          medicineOptions={medicines}
           patientName={rxPatient.name}
           patientPhone={rxPatient.phone}
+          patientEmail={rxPatient.email}
           patientAge={rxPatient.age}
           patientGender={rxPatient.gender}
           onClose={() => setRxPatient(null)}
-          onSave={(rx) => {
-            setRxPatient(null);
-            showToast(`Prescription saved and sent for ${rx.patientName}`);
+          onSave={async (rx) => {
+            const saved = await onSavePrescription(rx);
+            if (saved) {
+              setRxPatient(null);
+              showToast(`Prescription saved for ${rx.patientName}`);
+            } else {
+              showToast("Could not save prescription.");
+            }
+            return saved;
           }}
         />
       )}

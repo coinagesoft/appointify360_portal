@@ -1,22 +1,10 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import {
-  initialAppointments,
-  initialPatients,
-  initialRevenueSummary,
-  initialPathologySamples,
-  initialMedicines,
-  initialAvailability,
-} from "@/fixtures/dashboard";
-import {
-  Appointment,
-  PatientRecord,
-  MedicineInventoryItem,
-  PathologySample,
-} from "@/components/admin/types";
+import { RevenueSummary } from "@/components/admin/types";
+import { useClinicData, type ClinicDataScope } from "@/lib/use-clinic-data";
 
 import AdminAppointmentsTab from "@/components/admin/tabs/AdminAppointmentsTab";
 import AdminPatientsTab from "@/components/admin/tabs/AdminPatientsTab";
@@ -28,98 +16,128 @@ import AdminPathologyTab from "@/components/admin/tabs/AdminPathologyTab";
 function ModuleContent() {
   const params = useParams<{ module: string[] }>();
   const moduleName = params?.module?.[0] || "";
+  const scope: ClinicDataScope =
+    moduleName === "appointments" ||
+    moduleName === "patients" ||
+    moduleName === "payments" ||
+    moduleName === "availability" ||
+    moduleName === "medicines" ||
+    moduleName === "pathology"
+      ? moduleName
+      : "availability";
+  const data = useClinicData(scope);
+  const emptyRevenue: RevenueSummary = {
+    totalRevenue: 0,
+    todayRevenue: 0,
+    thisMonthRevenue: 0,
+    thisYearRevenue: 0,
+    pendingReceivables: 0,
+    paymentMethods: [],
+    reasonBreakdown: [],
+    daily: [],
+    monthly: [],
+    yearly: [],
+  };
 
-  // Shared state across the session
-  const [appointments, setAppointments] = useState<Appointment[]>(initialAppointments);
-  const [patients, setPatients] = useState<PatientRecord[]>(initialPatients);
-  const [medicines, setMedicines] = useState<MedicineInventoryItem[]>(initialMedicines);
-  const [pathologySamples, setPathologySamples] = useState<PathologySample[]>(initialPathologySamples);
-  const [revenueSummary] = useState(initialRevenueSummary);
-
-  function handleUpdateAppointment(updated: Appointment) {
-    setAppointments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+  if (data.loading) {
+    return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
   }
 
-  function handleAddAppointment(newAppt: Appointment) {
-    setAppointments((prev) => [newAppt, ...prev]);
-  }
-
-  function handleDeleteAppointment(id: string) {
-    setAppointments((prev) => prev.filter((a) => a.id !== id));
-  }
-
-  function handleAddPatient(newPatient: PatientRecord) {
-    setPatients((prev) => [newPatient, ...prev]);
-  }
-
-  function handleUpdatePatient(updated: PatientRecord) {
-    setPatients((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-  }
-
-  function handleAddMedicine(newItem: MedicineInventoryItem) {
-    setMedicines((prev) => [newItem, ...prev]);
-  }
-
-  function handleUpdateMedicine(updated: MedicineInventoryItem) {
-    setMedicines((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-  }
-
-  function handleAddPathologySample(newSample: PathologySample) {
-    setPathologySamples((prev) => [newSample, ...prev]);
-  }
-
-  function handleUpdatePathologySample(updated: PathologySample) {
-    setPathologySamples((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-  }
+  const apiError = data.error ? (
+    <div
+      role="alert"
+      className="admin-alert alert-error"
+      style={{ marginBottom: 16, whiteSpace: "pre-line" }}
+    >
+      {data.error}
+    </div>
+  ) : null;
 
   switch (moduleName) {
     case "appointments":
       return (
-        <AdminAppointmentsTab
-          appointments={appointments}
-          patients={patients}
-          onUpdateAppointment={handleUpdateAppointment}
-          onAddAppointment={handleAddAppointment}
-          onDeleteAppointment={handleDeleteAppointment}
-        />
+        <>
+          {apiError}
+          <AdminAppointmentsTab
+            appointments={data.appointments}
+            patients={data.patients}
+            pathologySamples={data.pathologySamples}
+            doctors={data.doctors}
+            medicines={data.medicines}
+            currentUserName={data.user?.name || ""}
+            onCreatePatient={data.createPatient}
+            onUpdatePatient={data.updatePatient}
+            onSavePrescription={data.savePrescription}
+            onUpdateAppointment={data.updateAppointment}
+            onAddAppointment={data.addAppointment}
+            onDeleteAppointment={data.deleteAppointment}
+          />
+        </>
       );
 
     case "patients":
       return (
-        <AdminPatientsTab
-          patients={patients}
-          onAddPatient={handleAddPatient}
-          onUpdatePatient={handleUpdatePatient}
-        />
+        <>
+          {apiError}
+          <AdminPatientsTab
+            patients={data.patients}
+            appointments={data.appointments}
+            pathologySamples={data.pathologySamples}
+            medicines={data.medicines}
+            onAddPatient={data.addPatient}
+            onUpdatePatient={data.updatePatient}
+            onSavePrescription={data.savePrescription}
+          />
+        </>
       );
 
     case "payments":
       return (
-        <AdminPaymentsTab
-          revenueSummary={revenueSummary}
-          appointments={appointments}
-        />
+        <>
+          {apiError}
+          <AdminPaymentsTab
+            revenueSummary={data.revenueSummary || emptyRevenue}
+            appointments={data.appointments}
+          />
+        </>
       );
 
     case "availability":
-      return <AdminAvailabilityTab initialData={initialAvailability} />;
+      return (
+        <>
+          {apiError}
+          <AdminAvailabilityTab />
+        </>
+      );
 
     case "medicines":
       return (
-        <AdminMedicinesTab
-          medicines={medicines}
-          onAddMedicine={handleAddMedicine}
-          onUpdateMedicine={handleUpdateMedicine}
-        />
+        <>
+          {apiError}
+          <AdminMedicinesTab
+            medicines={data.medicines}
+            categories={data.medicineCategories}
+            onAddMedicine={data.addMedicine}
+            onUpdateMedicine={data.updateMedicine}
+            onDeleteMedicine={data.deleteMedicine}
+            onAddCategory={data.addMedicineCategory}
+            onUpdateCategory={data.updateMedicineCategory}
+            onDeleteCategory={data.deleteMedicineCategory}
+          />
+        </>
       );
 
     case "pathology":
       return (
-        <AdminPathologyTab
-          samples={pathologySamples}
-          onAddSample={handleAddPathologySample}
-          onUpdateSample={handleUpdatePathologySample}
-        />
+        <>
+          {apiError}
+          <AdminPathologyTab
+            samples={data.pathologySamples}
+            doctors={data.doctors}
+            onAddSample={data.addPathologySample}
+            onUpdateSample={data.updatePathologySample}
+          />
+        </>
       );
 
     default:

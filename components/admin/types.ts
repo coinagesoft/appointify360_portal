@@ -31,17 +31,20 @@ export interface Appointment {
   patientPhone: string;
   patientEmail?: string;
   patientAge?: number;
-  patientGender?: "Male" | "Female" | "Other";
+  patientGender?: "Male" | "Female" | "Other" | "Not recorded";
   doctorName: string;
   doctorSlug: string;
   visitType: "First Visit" | "Follow-up";
   consultationMode: "In-Clinic (Offline)" | "Online Video (Google Meet)";
   meetLink?: string;
-  status: "confirmed" | "completed" | "cancelled";
+  status: "confirmed" | "completed" | "cancelled" | "no-show";
   paymentStatus: "paid" | "pending" | "refunded";
-  paymentMethod?: "Cash" | "UPI" | "Card" | "NetBanking";
+  paymentMethod?: "Cash" | "UPI" | "Card" | "NetBanking" | "Razorpay" | "Pending";
   fee: number;
   notes?: string;
+  reason?: string;
+  location?: string;
+  createdAt?: string;
   prescriptionId?: string;
 }
 
@@ -88,7 +91,7 @@ export interface PatientRecord {
   phone: string;
   email: string;
   age: number;
-  gender: "Male" | "Female" | "Other";
+  gender: "Male" | "Female" | "Other" | "Not recorded";
   bloodGroup: string;
   address: string;
   lastVisitDate: string;
@@ -105,7 +108,7 @@ export interface PrescriptionMedicineItem {
   name: string;
   potency: string;
   dosageSchedule: "1-0-1" | "1-1-1" | "1-0-0" | "0-1-0" | "0-0-1" | "1-1-0" | "0-1-1" | string;
-  timing: "Before food" | "After food" | "With food" | "Any time";
+  timing: "Before food" | "After food" | "With food" | "Any time" | "";
   duration: string;
   quantity: string;
   instructions?: string;
@@ -116,6 +119,7 @@ export interface PrescriptionRecord {
   appointmentId?: string;
   patientName: string;
   patientPhone: string;
+  patientEmail?: string;
   patientAge?: number;
   patientGender?: string;
   doctorName: string;
@@ -131,13 +135,14 @@ export interface MedicineInventoryItem {
   name: string;
   genericName: string;
   category: string;
-  form: "Tablet" | "Capsule" | "Syrup" | "Injection" | "Ointment" | "Drops";
+  form: string;
   potency: string;
   currentStock: number;
   unitPrice: number;
   reorderLevel: number;
-  status: "In Stock" | "Low Stock" | "Out of Stock";
+  status: "In Stock" | "Low Stock" | "Out of Stock" | "Not Tracked";
   lastRestocked?: string;
+  notes?: string;
 }
 
 export interface PathologySample {
@@ -151,7 +156,7 @@ export interface PathologySample {
   orderedByDoctor: string;
   collectionDate: string;
   expectedDate: string;
-  turnaroundStatus: "Collected" | "In Lab" | "Report Ready" | "Overdue";
+  turnaroundStatus: "Ordered" | "Collected" | "In Lab" | "Report Ready" | "Overdue";
   isOverdue: boolean;
   resultSummary?: string;
   normalRange?: string;
