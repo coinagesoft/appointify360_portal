@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Appointment, PatientRecord, RevenueSummary } from "@/components/admin/types";
+import { Appointment, PatientRecord, RevenueSummary, VitalsRecord } from "@/components/admin/types";
 import { useClinicData } from "@/lib/use-clinic-data";
 import AdminOverviewTab from "@/components/admin/tabs/AdminOverviewTab";
 import AdminBookAppointmentModal from "@/components/admin/AdminBookAppointmentModal";
@@ -28,6 +28,8 @@ export default function OverviewPage() {
   // Modals
   const [showWalkInModal, setShowWalkInModal] = useState(false);
   const [rxTarget, setRxTarget] = useState<Appointment | null>(null);
+  const [rxVitals, setRxVitals] = useState<VitalsRecord | undefined>(undefined);
+  const [rxAllergies, setRxAllergies] = useState<string[]>([]);
   const [historyTarget, setHistoryTarget] = useState<PatientRecord | null>(null);
   const [toast, setToast] = useState("");
 
@@ -84,14 +86,22 @@ export default function OverviewPage() {
       {rxTarget && (
         <PrescriptionModal
           appointment={rxTarget}
+          latestVitals={rxVitals}
+          patientAllergies={rxAllergies}
           medicineOptions={data.medicines}
-          onClose={() => setRxTarget(null)}
+          onClose={() => {
+            setRxTarget(null);
+            setRxVitals(undefined);
+            setRxAllergies([]);
+          }}
           onSave={async (rx) => {
             if (!(await data.savePrescription(rx))) {
               showToast("The prescription could not be saved. Check the error message and try again.");
               return false;
             }
             setRxTarget(null);
+            setRxVitals(undefined);
+            setRxAllergies([]);
             showToast(`Prescription saved for ${rx.patientName}`);
             return true;
           }}
@@ -120,6 +130,8 @@ export default function OverviewPage() {
           }}
           onPrescribe={(p) => {
             setHistoryTarget(null);
+            setRxVitals(p.vitalsHistory[0]);
+            setRxAllergies(p.medicalHistory.allergies);
             setRxTarget({
               id: "",
               date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),

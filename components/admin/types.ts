@@ -83,6 +83,20 @@ export interface VisitNote {
   differentialDiagnosis: string;
   treatmentPlan: string;
   internalDoctorNotes?: string;
+  template?: string;
+  status?: "draft" | "final";
+  amendments?: {
+    date: string;
+    doctorName: string;
+    reason: string;
+    previousVersion: {
+      chiefComplaint: string;
+      clinicalFindings: string;
+      differentialDiagnosis: string;
+      treatmentPlan: string;
+      internalDoctorNotes?: string;
+    };
+  }[];
 }
 
 export interface PatientRecord {
@@ -127,7 +141,19 @@ export interface PrescriptionRecord {
   diagnosis: string;
   medicines: PrescriptionMedicineItem[];
   dietAdvice: string;
+  followUpInstructions?: string;
   followUpDate: string;
+  letterhead?: PrescriptionLetterhead;
+  template?: "classic" | "modern" | "minimal";
+}
+
+export interface PrescriptionLetterhead {
+  clinicName: string;
+  doctorName: string;
+  qualification: string;
+  address: string;
+  phone: string;
+  footer: string;
 }
 
 export interface MedicineInventoryItem {

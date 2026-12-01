@@ -109,6 +109,7 @@ export default function AdminAppointmentsTab({
   const [bookingDate, setBookingDate] = useState<string | undefined>(undefined);
   const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
   const [rxTarget, setRxTarget] = useState<Appointment | null>(null);
+  const [rxAllergies, setRxAllergies] = useState<string[]>([]);
   const [historyTarget, setHistoryTarget] = useState<PatientRecord | null>(null);
 
   // Toast (uses the global .clinic-toast-* styles)
@@ -207,13 +208,22 @@ export default function AdminAppointmentsTab({
     showToast(saved ? "Payment marked as paid" : "Could not update payment status.");
   }
 
-  async function handleRescheduleConfirm(id: string, newDate: string, newTime: string, reason: string) {
+  async function handleRescheduleConfirm(
+    id: string,
+    newDate: string,
+    newTime: string,
+    reason: string,
+    consultationMode: Appointment["consultationMode"],
+    meetLink?: string
+  ) {
     const target = appointments.find((a) => a.id === id);
     if (target) {
       const saved = await onUpdateAppointment({
         ...target,
         date: newDate,
         time: newTime,
+        consultationMode,
+        meetLink: consultationMode === "Online Video (Google Meet)" ? meetLink : undefined,
         notes: target.notes ? `${target.notes} · Rescheduled: ${reason}` : `Rescheduled: ${reason}`,
       });
       showToast(saved ? `Appointment rescheduled to ${newDate} at ${newTime}` : "Could not reschedule appointment.");
@@ -598,7 +608,10 @@ export default function AdminAppointmentsTab({
                               type="button"
                               className="action-pill action-pill-rx"
                               title="Write, print or email prescription (Doctor only)"
-                              onClick={() => setRxTarget(appt)}
+                              onClick={() => {
+                                setRxAllergies(findPatient(appt).medicalHistory.allergies);
+                                setRxTarget(appt);
+                              }}
                             >
                               <IconPill size={13} />
                               <span>Prescription</span>
@@ -703,6 +716,7 @@ export default function AdminAppointmentsTab({
       {rescheduleTarget && (
         <AdminRescheduleModal
           appointment={rescheduleTarget}
+          appointments={appointments}
           onClose={() => setRescheduleTarget(null)}
           onConfirm={handleRescheduleConfirm}
         />
@@ -711,12 +725,18 @@ export default function AdminAppointmentsTab({
       {rxTarget && (
         <PrescriptionModal
           appointment={rxTarget}
+          patientAllergies={rxAllergies}
+          latestVitals={patientFromAppointment(rxTarget, patients, appointments).vitalsHistory[0]}
           medicineOptions={medicines}
-          onClose={() => setRxTarget(null)}
+          onClose={() => {
+            setRxTarget(null);
+            setRxAllergies([]);
+          }}
           onSave={async (rx) => {
             const saved = await onSavePrescription(rx);
             if (saved) {
               setRxTarget(null);
+              setRxAllergies([]);
               showToast(`Prescription saved for ${rx.patientName}`);
             } else {
               showToast("Could not save prescription.");
@@ -747,6 +767,7 @@ export default function AdminAppointmentsTab({
           }}
           onPrescribe={(p) => {
             setHistoryTarget(null);
+            setRxAllergies(p.medicalHistory.allergies);
             setRxTarget({
               id: "",
               date: TODAY_ISO,

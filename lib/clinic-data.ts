@@ -13,6 +13,7 @@ import type {
   MedicineInventoryItem,
   PathologySample,
   PatientRecord,
+  PrescriptionLetterhead,
   PrescriptionRecord,
   RevenueSummary,
 } from "@/components/admin/types";
@@ -66,7 +67,7 @@ const DEFAULT_SETTINGS: ClinicSettingsData = {
 };
 
 declare global {
-  var __appointifyClinicDataSchemas: Partial<Record<ClinicId, Promise<void>>> | undefined;
+  var __appointifyClinicDataSchemasV2: Partial<Record<ClinicId, Promise<void>>> | undefined;
 }
 
 interface AppointmentRow extends RowDataPacket {
@@ -317,6 +318,9 @@ async function initializeSchema(pool: Pool) {
       advice TEXT,
       follow_up VARCHAR(255),
       follow_up_date VARCHAR(16) NULL,
+      follow_up_instructions TEXT NULL,
+      letterhead_json LONGTEXT NULL,
+      template VARCHAR(24) NULL,
       emailed_at VARCHAR(64) NULL,
       created_at VARCHAR(64) NOT NULL,
       updated_at VARCHAR(64) NOT NULL
@@ -394,6 +398,9 @@ async function initializeSchema(pool: Pool) {
   await ensureColumn(pool, "appointments", "doctor_name", "VARCHAR(255) NULL");
   await ensureColumn(pool, "appointments", "visit_type", "VARCHAR(20) NULL");
   await ensureColumn(pool, "prescriptions", "follow_up_date", "VARCHAR(16) NULL");
+  await ensureColumn(pool, "prescriptions", "follow_up_instructions", "TEXT NULL");
+  await ensureColumn(pool, "prescriptions", "letterhead_json", "LONGTEXT NULL");
+  await ensureColumn(pool, "prescriptions", "template", "VARCHAR(24) NULL");
   await ensureColumn(pool, "prescriptions", "emailed_at", "VARCHAR(64) NULL");
   await ensureColumn(pool, "doctor_availability", "doctor_slug", "VARCHAR(64) NULL");
   await ensureColumn(pool, "clinic_settings", "sessions", "LONGTEXT NULL");
@@ -405,14 +412,14 @@ async function initializeSchema(pool: Pool) {
 
 export async function getClinicDataContext() {
   const context = await requireClinicDatabase();
-  globalThis.__appointifyClinicDataSchemas ??= {};
-  const cached = globalThis.__appointifyClinicDataSchemas[context.session.clinic];
+  globalThis.__appointifyClinicDataSchemasV2 ??= {};
+  const cached = globalThis.__appointifyClinicDataSchemasV2[context.session.clinic];
   if (!cached) {
     const schema = initializeSchema(context.pool).catch((error) => {
-      delete globalThis.__appointifyClinicDataSchemas?.[context.session.clinic];
+      delete globalThis.__appointifyClinicDataSchemasV2?.[context.session.clinic];
       throw error;
     });
-    globalThis.__appointifyClinicDataSchemas[context.session.clinic] = schema;
+    globalThis.__appointifyClinicDataSchemasV2[context.session.clinic] = schema;
     await schema;
   } else {
     await cached;
@@ -793,7 +800,13 @@ export async function savePatient(pool: Pool, input: Record<string, unknown>) {
     await connection.commit();
     const [savedRows] = await pool.execute<PatientRow[]>(
       `SELECT p.id, p.email, p.full_name, p.phone, p.age, p.total_bookings, p.total_paid,
-        p.last_visit_date, 0 AS outstanding_balance, NULL AS next_follow_up_date,
+        p.last_visit_date,
+        COALESCE((SELECT SUM(a.amount) FROM appointments a
+          WHERE LOWER(a.email) = LOWER(p.email) AND a.payment_status = 'pending'
+            AND a.status <> 'cancelled'), 0) AS outstanding_balance,
+        (SELECT r.follow_up_date FROM prescriptions r
+          WHERE LOWER(r.patient_email) = LOWER(p.email) AND r.follow_up_date IS NOT NULL
+            AND r.follow_up_date <> '' ORDER BY r.prescription_date DESC LIMIT 1) AS next_follow_up_date,
         d.gender, d.blood_group, d.address, d.vitals_history, d.medical_history, d.visit_notes
        FROM patients p LEFT JOIN clinic_patient_details d ON d.patient_id = p.id
        WHERE p.id = ? LIMIT 1`,
@@ -862,24 +875,29 @@ function partsToSchedule(medicine: Record<string, unknown>) {
   ].join("-");
 }
 
-export async function getPrescriptionByAppointment(
-  pool: Pool,
-  appointmentId: string
-): Promise<PrescriptionRecord | null> {
-  const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT id, appointment_id, patient_name, patient_email, patient_phone, patient_age,
-      prescription_date, diagnosis, medicines, advice, follow_up_date, updated_at
-     FROM prescriptions WHERE appointment_id = ? LIMIT 1`,
-    [appointmentId]
-  );
-  const row = rows[0];
-  if (!row) return null;
+function letterheadFromInput(value: unknown): PrescriptionLetterhead | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const letterhead = {
+    clinicName: text(raw.clinicName, 255),
+    doctorName: text(raw.doctorName, 255),
+    qualification: text(raw.qualification, 255),
+    address: text(raw.address, 1000),
+    phone: text(raw.phone, 64),
+    footer: text(raw.footer, 1000),
+  };
+  return Object.values(letterhead).some(Boolean) ? letterhead : undefined;
+}
+
+function mapPrescriptionRow(row: RowDataPacket): PrescriptionRecord {
   const storedMedicines = parseJson<Record<string, unknown>[]>(row.medicines, []);
+  const letterhead = parseJson<PrescriptionLetterhead | null>(row.letterhead_json, null);
   return {
     id: String(row.id),
-    appointmentId: String(row.appointment_id),
+    appointmentId: String(row.appointment_id || ""),
     patientName: String(row.patient_name),
     patientPhone: String(row.patient_phone),
+    patientEmail: String(row.patient_email || ""),
     patientAge: Number(row.patient_age) || 0,
     date: dateOnly(row.prescription_date),
     diagnosis: String(row.diagnosis || ""),
@@ -887,7 +905,7 @@ export async function getPrescriptionByAppointment(
       id: String(medicine.id || `rx-med-${index}`),
       name: String(medicine.name || ""),
       potency: String(medicine.potency || ""),
-      dosageSchedule: partsToSchedule(medicine),
+      dosageSchedule: String(medicine.dosageSchedule || partsToSchedule(medicine)),
       timing:
         medicine.timing === "before"
           ? "Before food"
@@ -901,9 +919,41 @@ export async function getPrescriptionByAppointment(
       instructions: String(medicine.instructions || ""),
     })),
     dietAdvice: String(row.advice || ""),
+    followUpInstructions: String(row.follow_up_instructions || row.follow_up || ""),
     followUpDate: String(row.follow_up_date || ""),
+    letterhead: letterhead || undefined,
+    template: row.template === "modern" || row.template === "minimal" ? row.template : "classic",
     doctorName: "",
   };
+}
+
+export async function getPrescriptionByAppointment(
+  pool: Pool,
+  appointmentId: string
+): Promise<PrescriptionRecord | null> {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, appointment_id, patient_name, patient_email, patient_phone, patient_age,
+      prescription_date, diagnosis, medicines, advice, follow_up, follow_up_date,
+      follow_up_instructions, letterhead_json, template
+     FROM prescriptions WHERE appointment_id = ? LIMIT 1`,
+    [appointmentId]
+  );
+  return rows[0] ? mapPrescriptionRow(rows[0]) : null;
+}
+
+export async function listPrescriptionsByPatient(
+  pool: Pool,
+  patientEmail: string
+): Promise<PrescriptionRecord[]> {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, appointment_id, patient_name, patient_email, patient_phone, patient_age,
+      prescription_date, diagnosis, medicines, advice, follow_up, follow_up_date,
+      follow_up_instructions, letterhead_json, template
+     FROM prescriptions WHERE LOWER(patient_email) = ?
+     ORDER BY prescription_date DESC, updated_at DESC LIMIT 50`,
+    [patientEmail.trim().toLowerCase()]
+  );
+  return rows.map(mapPrescriptionRow);
 }
 
 export async function savePrescription(
@@ -932,6 +982,7 @@ export async function savePrescription(
         name: text(medicine.name, 200),
         potency: text(medicine.potency, 50),
         quantity: text(medicine.quantity, 100),
+        dosageSchedule: text(medicine.dosageSchedule, 12) === "SOS" ? "SOS" : undefined,
         morning,
         afternoon,
         night,
@@ -967,24 +1018,35 @@ export async function savePrescription(
   if (!patientEmail) {
     throw new ClinicDataValidationError("Patient email is required for a prescription.");
   }
-  const prescriptionDate = /^\d{4}-\d{2}-\d{2}$/.test(text(input.date, 16))
-    ? text(input.date, 16)
-    : new Date().toISOString().slice(0, 10);
-  const followUpDate = /^\d{4}-\d{2}-\d{2}$/.test(text(input.followUpDate, 16))
-    ? text(input.followUpDate, 16)
-    : null;
+  const requestedPrescriptionDate = text(input.date, 16);
+  if (requestedPrescriptionDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedPrescriptionDate)) {
+    throw new ClinicDataValidationError("Enter a valid prescription date.");
+  }
+  const prescriptionDate = requestedPrescriptionDate || new Date().toISOString().slice(0, 10);
+  const requestedFollowUpDate = text(input.followUpDate, 16);
+  if (requestedFollowUpDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedFollowUpDate)) {
+    throw new ClinicDataValidationError("Enter a valid follow-up date.");
+  }
+  const followUpDate = requestedFollowUpDate || null;
+  const letterhead = letterheadFromInput(input.letterhead);
+  const template = ["classic", "modern", "minimal"].includes(text(input.template, 24))
+    ? text(input.template, 24)
+    : "classic";
   const now = nowIso();
   await pool.execute(
     `INSERT INTO prescriptions (
        id, appointment_id, patient_name, patient_email, patient_phone, patient_age,
        prescription_date, diagnosis, medicines, advice, follow_up, follow_up_date,
-       created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       follow_up_instructions, letterhead_json, template, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE patient_name = VALUES(patient_name),
        patient_email = VALUES(patient_email), patient_phone = VALUES(patient_phone),
        patient_age = VALUES(patient_age), prescription_date = VALUES(prescription_date),
        diagnosis = VALUES(diagnosis), medicines = VALUES(medicines), advice = VALUES(advice),
        follow_up = VALUES(follow_up), follow_up_date = VALUES(follow_up_date),
+       follow_up_instructions = VALUES(follow_up_instructions),
+       letterhead_json = VALUES(letterhead_json),
+       template = VALUES(template),
        updated_at = VALUES(updated_at)`,
     [
       existingId,
@@ -997,8 +1059,11 @@ export async function savePrescription(
       text(input.diagnosis, 4000),
       JSON.stringify(medicines),
       text(input.dietAdvice, 4000),
-      "",
+      text(input.followUpInstructions, 255),
       followUpDate,
+      text(input.followUpInstructions, 4000),
+      letterhead ? JSON.stringify(letterhead) : null,
+      template,
       existing[0]?.created_at || now,
       now,
     ]

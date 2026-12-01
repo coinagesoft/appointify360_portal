@@ -844,6 +844,8 @@ export default function AdminPatientsTab({
       {rxPatient && (
         <PrescriptionModal
           medicineOptions={medicines}
+          latestVitals={rxPatient.vitalsHistory[0]}
+          patientAllergies={rxPatient.medicalHistory.allergies}
           patientName={rxPatient.name}
           patientPhone={rxPatient.phone}
           patientEmail={rxPatient.email}

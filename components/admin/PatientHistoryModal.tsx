@@ -1,12 +1,21 @@
 "use client";
 
 import React, { useState } from "react";
-import { Appointment, PathologySample, PatientRecord, VitalsRecord, VisitNote } from "./types";
+import {
+  Appointment,
+  MedicalHistory,
+  PathologySample,
+  PatientRecord,
+  VitalsRecord,
+  VisitNote,
+} from "./types";
 import { useEntitlements } from "@/lib/entitlements-context";
 import UpgradeBanner from "./UpgradeBanner";
 import {
   IconCross,
   IconPlus,
+  IconEdit,
+  IconTrash,
 } from "./AdminIcons";
 
 function displayDate(value: string) {
@@ -17,6 +26,101 @@ function displayDate(value: string) {
     dateStyle: "medium",
     timeZone: "Asia/Kolkata",
   }).format(parsed);
+}
+
+type MedicalHistoryDraft = {
+  allergies: string;
+  chronicConditions: string;
+  pastSurgeries: string;
+  familyHistory: string;
+  lifestyleHabits: string;
+  currentMedications: string;
+  bloodGroup: string;
+};
+
+const NOTE_TEMPLATES = {
+  "General consultation": {
+    complaint: "Presenting complaint, onset, duration, and associated symptoms",
+    findings: "Relevant examination findings and observations",
+    diagnosis: "Clinical assessment / differential diagnosis",
+    treatment: "Plan, medication advice, investigations, and return precautions",
+  },
+  "Follow-up review": {
+    complaint: "Interval symptoms and response to the previous treatment",
+    findings: "Changes since the last visit and current examination",
+    diagnosis: "Updated assessment",
+    treatment: "Continue, adjust, or stop treatment; next review plan",
+  },
+  "Gastroenterology": {
+    complaint: "GI symptoms, onset, duration, bowel changes, and relevant triggers",
+    findings: "Abdominal examination and relevant investigation findings",
+    diagnosis: "Gastrointestinal assessment / differential diagnosis",
+    treatment: "Treatment, diet advice, investigations, and follow-up plan",
+  },
+} as const;
+
+function isNoteTemplate(value: string): value is keyof typeof NOTE_TEMPLATES {
+  return Object.prototype.hasOwnProperty.call(NOTE_TEMPLATES, value);
+}
+
+function toMedicalHistoryDraft(history: MedicalHistory): MedicalHistoryDraft {
+  return {
+    allergies: history.allergies.join("\n"),
+    chronicConditions: history.chronicConditions.join("\n"),
+    pastSurgeries: history.pastSurgeries.join("\n"),
+    familyHistory: history.familyHistory.join("\n"),
+    lifestyleHabits: history.lifestyleHabits.join("\n"),
+    currentMedications: history.currentMedications.join("\n"),
+    bloodGroup: history.bloodGroup,
+  };
+}
+
+function vitalTrendPoints(records: VitalsRecord[], valueFor: (record: VitalsRecord) => number) {
+  const values = [...records].slice(0, 8).reverse().map(valueFor);
+  if (!values.length) return "";
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  return values.map((value, index) => {
+    const x = values.length === 1 ? 150 : 12 + (index * 276) / (values.length - 1);
+    const y = 72 - ((value - min) / (max - min || 1)) * 52;
+    return `${x},${y}`;
+  }).join(" ");
+}
+
+function VitalTrendChart({
+  records,
+  title,
+  unit,
+  valueFor,
+  color,
+}: {
+  records: VitalsRecord[];
+  title: string;
+  unit: string;
+  valueFor: (record: VitalsRecord) => number;
+  color: string;
+}) {
+  const points = vitalTrendPoints(records, valueFor);
+  return (
+    <div style={{ border: "1px solid #E2E5F8", background: "#fff", borderRadius: "12px", padding: "12px 14px" }}>
+      <strong style={{ color: "var(--primary-dark)", fontSize: "13px" }}>{title}</strong>
+      {records.length > 0 ? (
+        <>
+          <svg viewBox="0 0 300 92" role="img" aria-label={`${title} trend`} style={{ display: "block", width: "100%", height: "84px" }}>
+            <line x1="8" y1="76" x2="292" y2="76" stroke="#E2E5F8" />
+            {records.length > 1 && <polyline points={points} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
+            {points.split(" ").map((point, index) => {
+              const [cx, cy] = point.split(",");
+              return <circle key={index} cx={cx} cy={cy} r="4" fill={color} />;
+            })}
+          </svg>
+          <span style={{ fontSize: "11px", color: "var(--muted)" }}>
+            Latest: {valueFor(records[0])} {unit} · {records.length} readings
+          </span>
+        </>
+      ) : <span style={{ display: "block", padding: "22px 0", fontSize: "12px", color: "var(--muted)" }}>No readings recorded.</span>}
+    </div>
+  );
 }
 
 interface PatientHistoryModalProps {
@@ -38,6 +142,10 @@ export default function PatientHistoryModal({
 }: PatientHistoryModalProps) {
   const { canAccess, doctorName } = useEntitlements();
   const [activeTab, setActiveTab] = useState<"vitals" | "history" | "notes" | "visits" | "pathology">("vitals");
+  const [editingHistory, setEditingHistory] = useState(false);
+  const [historyDraft, setHistoryDraft] = useState<MedicalHistoryDraft>(() =>
+    toMedicalHistoryDraft(patient.medicalHistory)
+  );
 
   // Vitals entry form state
   const [showAddVitals, setShowAddVitals] = useState(false);
@@ -50,14 +158,26 @@ export default function PatientHistoryModal({
   const [weight, setWeight] = useState("");
   const [height, setHeight] = useState("");
   const [sugar, setSugar] = useState("");
+  const [editingVitalsId, setEditingVitalsId] = useState<string | null>(null);
 
   // Visit Note entry form state
   const [showAddNote, setShowAddNote] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteTemplate, setNoteTemplate] = useState<keyof typeof NOTE_TEMPLATES>("General consultation");
+  const [noteStatus, setNoteStatus] = useState<"draft" | "final">("final");
+  const [amendmentReason, setAmendmentReason] = useState("");
   const [chiefComplaint, setChiefComplaint] = useState("");
   const [findings, setFindings] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [treatment, setTreatment] = useState("");
+  const [internalDoctorNotes, setInternalDoctorNotes] = useState("");
   const [saveError, setSaveError] = useState("");
+
+  function startEditingHistory() {
+    setHistoryDraft(toMedicalHistoryDraft(patient.medicalHistory));
+    setSaveError("");
+    setEditingHistory(true);
+  }
 
   const latestVitals = patient.vitalsHistory[0];
   const patientAppointments = appointments.filter((appointment) => {
@@ -86,19 +206,26 @@ export default function PatientHistoryModal({
     const w = Number(weight);
     const heightCm = Number(height);
     const values = [bpSys, bpDia, pulse, temp, spO2, respiratoryRate, weight, height];
-    if (values.some((value) => value.trim() === "" || !Number.isFinite(Number(value)))) return;
-    if (w <= 0 || heightCm <= 0) return;
+    if (values.some((value) => value.trim() === "" || !Number.isFinite(Number(value)) || Number(value) <= 0)) {
+      setSaveError("Enter a positive numeric value for each required vital.");
+      return;
+    }
+    if (Number(spO2) > 100 || (sugar.trim() && (!Number.isFinite(Number(sugar)) || Number(sugar) <= 0))) {
+      setSaveError("SpO₂ must be 100% or less and blood sugar must be a positive number.");
+      return;
+    }
     const h = heightCm / 100;
     const computedBmi = parseFloat((w / (h * h)).toFixed(1));
     const now = new Date();
 
     const newVit: VitalsRecord = {
-      id: `VIT-${Date.now()}`,
-      date: new Intl.DateTimeFormat("en-IN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: "Asia/Kolkata",
-      }).format(now),
+      id: editingVitalsId || `VIT-${Date.now()}`,
+      date: patient.vitalsHistory.find((record) => record.id === editingVitalsId)?.date ||
+        new Intl.DateTimeFormat("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone: "Asia/Kolkata",
+        }).format(now),
       bpSystolic: Number(bpSys),
       bpDiastolic: Number(bpDia),
       pulse: Number(pulse),
@@ -109,12 +236,14 @@ export default function PatientHistoryModal({
       heightCm,
       bmi: computedBmi,
       bloodSugarMgDl: sugar.trim() ? Number(sugar) : undefined,
-      recordedBy: doctorName,
+      recordedBy: patient.vitalsHistory.find((record) => record.id === editingVitalsId)?.recordedBy || doctorName,
     };
 
     const updatedPatient: PatientRecord = {
       ...patient,
-      vitalsHistory: [newVit, ...patient.vitalsHistory],
+      vitalsHistory: editingVitalsId
+        ? patient.vitalsHistory.map((record) => record.id === editingVitalsId ? newVit : record)
+        : [newVit, ...patient.vitalsHistory],
     };
 
     setSaveError("");
@@ -123,28 +252,176 @@ export default function PatientHistoryModal({
       return;
     }
     setShowAddVitals(false);
+    setEditingVitalsId(null);
+    setBpSys("");
+    setBpDia("");
+    setPulse("");
+    setTemp("");
+    setSpO2("");
+    setRespiratoryRate("");
+    setWeight("");
+    setHeight("");
+    setSugar("");
+  }
+
+  function editVitals(record: VitalsRecord) {
+    setEditingVitalsId(record.id);
+    setBpSys(String(record.bpSystolic));
+    setBpDia(String(record.bpDiastolic));
+    setPulse(String(record.pulse));
+    setTemp(String(record.temperature));
+    setSpO2(String(record.spO2));
+    setRespiratoryRate(String(record.respiratoryRate));
+    setWeight(String(record.weightKg));
+    setHeight(String(record.heightCm));
+    setSugar(record.bloodSugarMgDl === undefined ? "" : String(record.bloodSugarMgDl));
+    setSaveError("");
+    setShowAddVitals(true);
+  }
+
+  async function deleteVitals(record: VitalsRecord) {
+    if (!window.confirm(`Delete the vitals recorded on ${record.date}?`)) return;
+    setSaveError("");
+    const updatedPatient: PatientRecord = {
+      ...patient,
+      vitalsHistory: patient.vitalsHistory.filter((item) => item.id !== record.id),
+    };
+    if (!(await onUpdatePatient(updatedPatient))) {
+      setSaveError("Could not delete vitals. Check the API error and try again.");
+    }
+  }
+
+  function cancelVitalsEdit() {
+    setShowAddVitals(false);
+    setEditingVitalsId(null);
+    setBpSys("");
+    setBpDia("");
+    setPulse("");
+    setTemp("");
+    setSpO2("");
+    setRespiratoryRate("");
+    setWeight("");
+    setHeight("");
+    setSugar("");
+    setSaveError("");
+  }
+
+  function beginVitalsEntry() {
+    setEditingVitalsId(null);
+    setBpSys("");
+    setBpDia("");
+    setPulse("");
+    setTemp("");
+    setSpO2("");
+    setRespiratoryRate("");
+    setWeight("");
+    setHeight("");
+    setSugar("");
+    setSaveError("");
+    setShowAddVitals(true);
+  }
+
+  function resetNoteForm() {
+    setShowAddNote(false);
+    setEditingNoteId(null);
+    setNoteTemplate("General consultation");
+    setNoteStatus("final");
+    setAmendmentReason("");
+    setChiefComplaint("");
+    setFindings("");
+    setDiagnosis("");
+    setTreatment("");
+    setInternalDoctorNotes("");
+  }
+
+  function startNewNote() {
+    resetNoteForm();
+    setSaveError("");
+    setShowAddNote(true);
+  }
+
+  function editNote(note: VisitNote) {
+    setEditingNoteId(note.id);
+    setNoteTemplate(note.template && isNoteTemplate(note.template)
+      ? note.template
+      : "General consultation");
+    setNoteStatus(note.status || "final");
+    setAmendmentReason("");
+    setChiefComplaint(note.chiefComplaint);
+    setFindings(note.clinicalFindings);
+    setDiagnosis(note.differentialDiagnosis);
+    setTreatment(note.treatmentPlan);
+    setInternalDoctorNotes(note.internalDoctorNotes || "");
+    setSaveError("");
+    setShowAddNote(true);
+  }
+
+  async function deleteDraftNote(note: VisitNote) {
+    if ((note.status || "final") !== "draft") return;
+    if (!window.confirm("Delete this draft clinical note?")) return;
+    const updatedPatient: PatientRecord = {
+      ...patient,
+      visitNotes: patient.visitNotes.filter((item) => item.id !== note.id),
+    };
+    setSaveError("");
+    if (!(await onUpdatePatient(updatedPatient))) {
+      setSaveError("Could not delete the draft note. Check the API error and try again.");
+    }
   }
 
   async function handleSaveNote(e: React.FormEvent) {
     e.preventDefault();
-    if (!chiefComplaint.trim() || !diagnosis.trim()) return;
+    if (!chiefComplaint.trim() || !diagnosis.trim()) {
+      setSaveError("Chief complaint and diagnosis are required.");
+      return;
+    }
+    const existing = patient.visitNotes.find((note) => note.id === editingNoteId);
+    const isAmendment = Boolean(existing && (existing.status || "final") === "final");
+    if (isAmendment && !amendmentReason.trim()) {
+      setSaveError("Add a reason before amending a finalized note.");
+      return;
+    }
+    const date = new Intl.DateTimeFormat("en-IN", {
+      dateStyle: "medium",
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
+    const amendments = isAmendment && existing
+      ? [
+          ...(existing.amendments || []),
+          {
+            date,
+            doctorName,
+            reason: amendmentReason.trim(),
+            previousVersion: {
+              chiefComplaint: existing.chiefComplaint,
+              clinicalFindings: existing.clinicalFindings,
+              differentialDiagnosis: existing.differentialDiagnosis,
+              treatmentPlan: existing.treatmentPlan,
+              internalDoctorNotes: existing.internalDoctorNotes,
+            },
+          },
+        ]
+      : existing?.amendments;
 
     const newNote: VisitNote = {
-      id: `VN-${Date.now()}`,
-      date: new Intl.DateTimeFormat("en-IN", {
-        dateStyle: "medium",
-        timeZone: "Asia/Kolkata",
-      }).format(new Date()),
+      id: existing?.id || `VN-${Date.now()}`,
+      date: existing?.date || date,
       doctorName,
       chiefComplaint: chiefComplaint.trim(),
       clinicalFindings: findings.trim(),
       differentialDiagnosis: diagnosis.trim(),
       treatmentPlan: treatment.trim(),
+      internalDoctorNotes: internalDoctorNotes.trim() || undefined,
+      template: noteTemplate,
+      status: isAmendment ? "final" : noteStatus,
+      amendments,
     };
 
     const updatedPatient: PatientRecord = {
       ...patient,
-      visitNotes: [newNote, ...patient.visitNotes],
+      visitNotes: existing
+        ? patient.visitNotes.map((note) => note.id === existing.id ? newNote : note)
+        : [newNote, ...patient.visitNotes],
     };
 
     setSaveError("");
@@ -152,47 +429,57 @@ export default function PatientHistoryModal({
       setSaveError("Could not save clinical note. Check the API error and try again.");
       return;
     }
-    setShowAddNote(false);
-    setChiefComplaint("");
-    setFindings("");
-    setDiagnosis("");
-    setTreatment("");
+    resetNoteForm();
+  }
+
+  async function handleSaveHistory(e: React.FormEvent) {
+    e.preventDefault();
+    const asList = (value: string) =>
+      value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    const medicalHistory: MedicalHistory = {
+      allergies: asList(historyDraft.allergies),
+      chronicConditions: asList(historyDraft.chronicConditions),
+      pastSurgeries: asList(historyDraft.pastSurgeries),
+      familyHistory: asList(historyDraft.familyHistory),
+      lifestyleHabits: asList(historyDraft.lifestyleHabits),
+      currentMedications: asList(historyDraft.currentMedications),
+      bloodGroup: historyDraft.bloodGroup.trim(),
+    };
+    const updatedPatient: PatientRecord = {
+      ...patient,
+      bloodGroup: medicalHistory.bloodGroup,
+      medicalHistory,
+    };
+    setSaveError("");
+    if (!(await onUpdatePatient(updatedPatient))) {
+      setSaveError("Could not save medical history. Check the API error and try again.");
+      return;
+    }
+    setEditingHistory(false);
   }
 
   const isFullPlan = canAccess("emrVitals");
+  const editingNote = patient.visitNotes.find((note) => note.id === editingNoteId);
+  const isAmendingFinalNote = Boolean(editingNote && (editingNote.status || "final") === "final");
 
   return (
-    <div className="modal-backdrop" role="presentation" style={{ zIndex: 120 }}>
+    <div className="admin-drawer-overlay" role="presentation">
       <section
-        className="modal-card"
+        className="admin-drawer-panel admin-drawer-panel-patient"
         role="dialog"
         aria-modal="true"
         aria-label="Patient clinical history"
-        style={{ maxWidth: "900px", width: "95%", maxHeight: "92vh", overflowY: "auto" }}
       >
-        {/* Header */}
-        <div className="modal-heading">
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <div
-              style={{
-                width: "42px",
-                height: "42px",
-                borderRadius: "12px",
-                background: "linear-gradient(135deg, #EEF0FF 0%, #D8DCFA 100%)",
-                color: "var(--primary)",
-                display: "grid",
-                placeItems: "center",
-                fontWeight: 800,
-                fontSize: "17px",
-              }}
-            >
+        <header className="drawer-header">
+          <div className="drawer-title-wrap">
+            <span className="drawer-icon-badge" aria-hidden="true">
               {patient.name.split(" ").map((n) => n[0]).join("")}
-            </div>
+            </span>
             <div>
-              <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--cta)", textTransform: "uppercase" }}>
-                Electronic Medical Record (EMR)
-              </span>
-              <h2 style={{ margin: "2px 0 0", fontSize: "20px" }}>{patient.name}</h2>
+              <h3>{patient.name}</h3>
+              <p className="drawer-subtitle">
+                Patient clinical history · {patient.age || "Age not recorded"} · {patient.gender} · {patient.phone}
+              </p>
             </div>
           </div>
 
@@ -200,8 +487,7 @@ export default function PatientHistoryModal({
             {onPrescribe && (
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ fontSize: "12.5px", color: "var(--primary)", borderColor: "var(--primary)" }}
+                className="rx2-lh-btn"
                 onClick={() => {
                   onClose();
                   onPrescribe(patient);
@@ -213,12 +499,13 @@ export default function PatientHistoryModal({
             <button
               type="button"
               onClick={onClose}
-              style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--muted)" }}
+              className="btn-drawer-close"
+              aria-label="Close patient history"
             >
               <IconCross size={18} />
             </button>
           </div>
-        </div>
+        </header>
 
         {/* Upgrade Banner for Solo & Multi plans */}
         {!isFullPlan && (
@@ -238,7 +525,7 @@ export default function PatientHistoryModal({
             background: "#FAFBFF",
             borderBottom: "1px solid #E2E5F8",
             display: "grid",
-            gridTemplateColumns: "repeat(5, 1fr)",
+            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
             gap: "10px",
             fontSize: "12.5px",
           }}
@@ -249,7 +536,7 @@ export default function PatientHistoryModal({
           </div>
           <div>
             <span style={{ color: "var(--muted)", display: "block" }}>Blood Group</span>
-            <strong style={{ color: "#E11D48" }}>{patient.bloodGroup || "O+"}</strong>
+            <strong style={{ color: "#E11D48" }}>{patient.bloodGroup || "Not recorded"}</strong>
           </div>
           <div>
             <span style={{ color: "var(--muted)", display: "block" }}>Contact Phone</span>
@@ -309,6 +596,8 @@ export default function PatientHistoryModal({
             borderBottom: "1px solid #E2E5F8",
             padding: "0 24px",
             background: "#ffffff",
+            overflowX: "auto",
+            flexShrink: 0,
           }}
         >
           {tabs.map((tab) => (
@@ -349,7 +638,7 @@ export default function PatientHistoryModal({
         </div>
 
         {/* Tab Contents */}
-        <div style={{ padding: "20px 24px" }}>
+        <div className="drawer-scroll-body">
           {saveError && <p role="alert" className="admin-alert alert-error">{saveError}</p>}
           {/* 1. VITALS */}
           {activeTab === "vitals" && (
@@ -367,7 +656,7 @@ export default function PatientHistoryModal({
                   type="button"
                   className="btn btn-primary btn-sm"
                   style={{ background: "var(--primary)", color: "#fff", fontSize: "12.5px" }}
-                  onClick={() => setShowAddVitals(!showAddVitals)}
+                  onClick={() => showAddVitals ? cancelVitalsEdit() : beginVitalsEntry()}
                 >
                   <IconPlus size={14} />
                   <span>{showAddVitals ? "Cancel" : "+ Record Vitals"}</span>
@@ -387,30 +676,30 @@ export default function PatientHistoryModal({
                   }}
                 >
                   <h4 style={{ margin: "0 0 12px", fontSize: "14px", color: "var(--primary-dark)" }}>
-                    Record New Vitals Entry
+                  {editingVitalsId ? "Update Vitals Entry" : "Record New Vitals Entry"}
                   </h4>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "12px" }}>
                     <div className="field">
                       <label>BP Systolic (mmHg)</label>
-                      <input className="input" type="number" value={bpSys} onChange={(e) => setBpSys(e.target.value)} required />
+                      <input className="input" type="number" min="1" value={bpSys} onChange={(e) => setBpSys(e.target.value)} required />
                     </div>
                     <div className="field">
                       <label>BP Diastolic (mmHg)</label>
-                      <input className="input" type="number" value={bpDia} onChange={(e) => setBpDia(e.target.value)} required />
+                      <input className="input" type="number" min="1" value={bpDia} onChange={(e) => setBpDia(e.target.value)} required />
                     </div>
                     <div className="field">
                       <label>Pulse (bpm)</label>
-                      <input className="input" type="number" value={pulse} onChange={(e) => setPulse(e.target.value)} required />
+                      <input className="input" type="number" min="1" value={pulse} onChange={(e) => setPulse(e.target.value)} required />
                     </div>
                     <div className="field">
                       <label>Temperature (°F)</label>
-                      <input className="input" type="number" step="0.1" value={temp} onChange={(e) => setTemp(e.target.value)} required />
+                      <input className="input" type="number" min="1" step="0.1" value={temp} onChange={(e) => setTemp(e.target.value)} required />
                     </div>
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "14px" }}>
                     <div className="field">
                       <label>SpO2 Oxygen (%)</label>
-                      <input className="input" type="number" value={spO2} onChange={(e) => setSpO2(e.target.value)} required />
+                      <input className="input" type="number" min="1" max="100" value={spO2} onChange={(e) => setSpO2(e.target.value)} required />
                     </div>
                     <div className="field">
                       <label>Respiratory Rate (/min)</label>
@@ -418,28 +707,35 @@ export default function PatientHistoryModal({
                     </div>
                     <div className="field">
                       <label>Weight (kg)</label>
-                      <input className="input" type="number" step="0.5" value={weight} onChange={(e) => setWeight(e.target.value)} required />
+                      <input className="input" type="number" min="0.1" step="0.5" value={weight} onChange={(e) => setWeight(e.target.value)} required />
                     </div>
                     <div className="field">
                       <label>Height (cm)</label>
-                      <input className="input" type="number" value={height} onChange={(e) => setHeight(e.target.value)} required />
+                      <input className="input" type="number" min="1" value={height} onChange={(e) => setHeight(e.target.value)} required />
                     </div>
                     <div className="field">
                       <label>Blood Sugar (mg/dL)</label>
-                      <input className="input" type="number" value={sugar} onChange={(e) => setSugar(e.target.value)} />
+                      <input className="input" type="number" min="1" value={sugar} onChange={(e) => setSugar(e.target.value)} />
                     </div>
                   </div>
                   {saveError && <p role="alert" className="admin-alert alert-error">{saveError}</p>}
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAddVitals(false)}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={cancelVitalsEdit}>
                       Cancel
                     </button>
                     <button type="submit" className="btn btn-primary btn-sm" style={{ background: "var(--secondary)", color: "#fff" }}>
-                      Save Vitals
+                      {editingVitalsId ? "Update Vitals" : "Save Vitals"}
                     </button>
                   </div>
                 </form>
               )}
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px", marginBottom: "20px" }}>
+                <VitalTrendChart records={patient.vitalsHistory} title="Systolic Blood Pressure" unit="mmHg" valueFor={(record) => record.bpSystolic} color="#565ACF" />
+                <VitalTrendChart records={patient.vitalsHistory} title="Pulse" unit="bpm" valueFor={(record) => record.pulse} color="#0891B2" />
+                <VitalTrendChart records={patient.vitalsHistory} title="Weight" unit="kg" valueFor={(record) => record.weightKg} color="#059669" />
+                <VitalTrendChart records={patient.vitalsHistory} title="BMI" unit="kg/m²" valueFor={(record) => record.bmi} color="#D97706" />
+              </div>
 
               {/* Vitals Cards Grid */}
               {latestVitals && (
@@ -497,11 +793,12 @@ export default function PatientHistoryModal({
                       <th>BMI</th>
                       <th>Blood Sugar</th>
                       <th>Recorded By</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {patient.vitalsHistory.length === 0 && (
-                      <tr><td colSpan={10}>No vitals have been recorded.</td></tr>
+                      <tr><td colSpan={11}>No vitals have been recorded.</td></tr>
                     )}
                     {patient.vitalsHistory.map((v) => (
                       <tr key={v.id}>
@@ -515,6 +812,16 @@ export default function PatientHistoryModal({
                         <td>{v.bmi}</td>
                         <td>{v.bloodSugarMgDl ? `${v.bloodSugarMgDl} mg/dL` : "—"}</td>
                         <td style={{ color: "var(--muted)" }}>{v.recordedBy}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: "6px" }}>
+                            <button type="button" className="rx2-icon-btn rx2-edit" onClick={() => editVitals(v)} aria-label={`Edit vitals from ${v.date}`}>
+                              <IconEdit size={14} />
+                            </button>
+                            <button type="button" className="rx2-icon-btn rx2-del" onClick={() => void deleteVitals(v)} aria-label={`Delete vitals from ${v.date}`}>
+                              <IconTrash size={14} />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -525,55 +832,100 @@ export default function PatientHistoryModal({
 
           {/* 2. MEDICAL HISTORY */}
           {activeTab === "history" && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-              <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "16px" }}>
-                <h4 style={{ margin: "0 0 10px", fontSize: "14px", color: "var(--primary-dark)" }}>
-                  🩺 Chronic Conditions & Comorbidities
-                </h4>
-                <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", color: "var(--ink)" }}>
-                  {patient.medicalHistory.chronicConditions.map((c) => (
-                    <li key={c} style={{ marginBottom: "6px" }}>{c}</li>
-                  ))}
-                </ul>
-              </div>
-
-              <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "16px" }}>
-                <h4 style={{ margin: "0 0 10px", fontSize: "14px", color: "var(--primary-dark)" }}>
-                  💊 Current Ongoing Medications
-                </h4>
-                <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", color: "var(--ink)" }}>
-                  {patient.medicalHistory.currentMedications.map((m) => (
-                    <li key={m} style={{ marginBottom: "6px" }}>{m}</li>
-                  ))}
-                </ul>
-              </div>
-
-              <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "16px" }}>
-                <h4 style={{ margin: "0 0 10px", fontSize: "14px", color: "var(--primary-dark)" }}>
-                  🏥 Past Surgical History
-                </h4>
-                <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", color: "var(--ink)" }}>
-                  {patient.medicalHistory.pastSurgeries.map((s) => (
-                    <li key={s} style={{ marginBottom: "6px" }}>{s}</li>
-                  ))}
-                </ul>
-              </div>
-
-              <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "16px" }}>
-                <h4 style={{ margin: "0 0 10px", fontSize: "14px", color: "var(--primary-dark)" }}>
-                  🧬 Family Medical History & Lifestyle
-                </h4>
-                <div style={{ fontSize: "13px", color: "var(--ink)" }}>
-                  <div style={{ marginBottom: "8px" }}>
-                    <strong>Family: </strong>
-                    {patient.medicalHistory.familyHistory.join(" · ")}
-                  </div>
-                  <div>
-                    <strong>Lifestyle: </strong>
-                    {patient.medicalHistory.lifestyleHabits.join(" · ")}
-                  </div>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
+                <div>
+                  <h3 style={{ fontSize: "16px", color: "var(--primary-dark)", margin: 0 }}>
+                    Medical History
+                  </h3>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                    Allergies, conditions, medications, surgeries, family history, and lifestyle.
+                  </span>
                 </div>
+                {!editingHistory && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ background: "var(--primary)", color: "#fff", fontSize: "12.5px" }}
+                    onClick={startEditingHistory}
+                  >
+                    Edit History
+                  </button>
+                )}
               </div>
+              {editingHistory ? (
+                <form onSubmit={handleSaveHistory}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                    {([
+                      ["allergies", "Allergies"],
+                      ["chronicConditions", "Chronic Conditions"],
+                      ["currentMedications", "Current Medications"],
+                      ["pastSurgeries", "Past Surgeries"],
+                      ["familyHistory", "Family History"],
+                      ["lifestyleHabits", "Lifestyle Habits"],
+                    ] as const).map(([field, label]) => (
+                      <div className="field" key={field}>
+                        <label htmlFor={`history-${field}`}>{label}</label>
+                        <textarea
+                          id={`history-${field}`}
+                          className="input"
+                          rows={3}
+                          style={{ height: "auto" }}
+                          value={historyDraft[field]}
+                          onChange={(event) =>
+                            setHistoryDraft((current) => ({ ...current, [field]: event.target.value }))
+                          }
+                          placeholder="One item per line"
+                        />
+                      </div>
+                    ))}
+                    <div className="field">
+                      <label htmlFor="history-blood-group">Blood Group</label>
+                      <select
+                        id="history-blood-group"
+                        className="select"
+                        value={historyDraft.bloodGroup}
+                        onChange={(event) =>
+                          setHistoryDraft((current) => ({ ...current, bloodGroup: event.target.value }))
+                        }
+                      >
+                        <option value="">Not recorded</option>
+                        {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((group) => (
+                          <option key={group} value={group}>{group}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "12px" }}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingHistory(false)}>
+                      Cancel
+                    </button>
+                    <button type="submit" className="btn btn-primary btn-sm" style={{ background: "var(--secondary)", color: "#fff" }}>
+                      Save Medical History
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+                  {([
+                    ["Allergies", patient.medicalHistory.allergies],
+                    ["Chronic Conditions & Comorbidities", patient.medicalHistory.chronicConditions],
+                    ["Current Ongoing Medications", patient.medicalHistory.currentMedications],
+                    ["Past Surgical History", patient.medicalHistory.pastSurgeries],
+                    ["Family Medical History", patient.medicalHistory.familyHistory],
+                    ["Lifestyle Habits", patient.medicalHistory.lifestyleHabits],
+                  ] as const).map(([heading, items]) => (
+                    <div key={heading} style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "16px" }}>
+                      <h4 style={{ margin: "0 0 10px", fontSize: "14px", color: "var(--primary-dark)" }}>{heading}</h4>
+                      {items.length > 0 ? (
+                        <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", color: "var(--ink)" }}>
+                          {items.map((item, index) => <li key={`${heading}-${index}`} style={{ marginBottom: "6px" }}>{item}</li>)}
+                        </ul>
+                      ) : <span style={{ fontSize: "13px", color: "var(--muted)" }}>Not recorded</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -588,7 +940,7 @@ export default function PatientHistoryModal({
                   type="button"
                   className="btn btn-primary btn-sm"
                   style={{ background: "var(--primary)", color: "#fff", fontSize: "12.5px" }}
-                  onClick={() => setShowAddNote(!showAddNote)}
+                  onClick={() => showAddNote ? resetNoteForm() : startNewNote()}
                 >
                   <IconPlus size={14} />
                   <span>{showAddNote ? "Cancel" : "+ New Clinical Note"}</span>
@@ -606,30 +958,116 @@ export default function PatientHistoryModal({
                     marginBottom: "20px",
                   }}
                 >
+                  <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "12px", marginBottom: "12px" }}>
+                    <div className="field">
+                      <label htmlFor="note-template">Clinical note template</label>
+                      <select
+                        id="note-template"
+                        className="select"
+                        value={noteTemplate}
+                        onChange={(event) => {
+                          if (isNoteTemplate(event.target.value)) setNoteTemplate(event.target.value);
+                        }}
+                      >
+                        {Object.keys(NOTE_TEMPLATES).map((template) => (
+                          <option key={template} value={template}>{template}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {!isAmendingFinalNote && (
+                      <div className="field">
+                        <label htmlFor="note-status">Note status</label>
+                        <select
+                          id="note-status"
+                          className="select"
+                          value={noteStatus}
+                          onChange={(event) => setNoteStatus(event.target.value === "draft" ? "draft" : "final")}
+                        >
+                          <option value="draft">Save as draft</option>
+                          <option value="final">Finalize note</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                  {isAmendingFinalNote && (
+                    <div className="field" style={{ marginBottom: "12px" }}>
+                      <label htmlFor="note-amendment-reason">Reason for amending finalized note *</label>
+                      <input
+                        id="note-amendment-reason"
+                        className="input"
+                        value={amendmentReason}
+                        onChange={(event) => setAmendmentReason(event.target.value)}
+                        required
+                      />
+                    </div>
+                  )}
                   <div className="field" style={{ marginBottom: "10px" }}>
-                    <label>Chief Complaints *</label>
-                    <input className="input" value={chiefComplaint} onChange={(e) => setChiefComplaint(e.target.value)} required />
+                    <label htmlFor="note-chief-complaint">Chief complaints *</label>
+                    <textarea
+                      id="note-chief-complaint"
+                      className="input"
+                      rows={2}
+                      style={{ height: "auto" }}
+                      value={chiefComplaint}
+                      onChange={(e) => setChiefComplaint(e.target.value)}
+                      placeholder={NOTE_TEMPLATES[noteTemplate].complaint}
+                      required
+                    />
                   </div>
                   <div className="field" style={{ marginBottom: "10px" }}>
-                    <label>Clinical Examination & Findings</label>
-                    <textarea className="input" rows={2} style={{ height: "auto" }} value={findings} onChange={(e) => setFindings(e.target.value)} />
+                    <label htmlFor="note-findings">Clinical examination &amp; findings</label>
+                    <textarea
+                      id="note-findings"
+                      className="input"
+                      rows={3}
+                      style={{ height: "auto" }}
+                      value={findings}
+                      onChange={(e) => setFindings(e.target.value)}
+                      placeholder={NOTE_TEMPLATES[noteTemplate].findings}
+                    />
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "12px" }}>
                     <div className="field">
-                      <label>Diagnosis *</label>
-                      <input className="input" value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} required />
+                      <label htmlFor="note-diagnosis">Diagnosis *</label>
+                      <input
+                        id="note-diagnosis"
+                        className="input"
+                        value={diagnosis}
+                        onChange={(e) => setDiagnosis(e.target.value)}
+                        placeholder={NOTE_TEMPLATES[noteTemplate].diagnosis}
+                        required
+                      />
                     </div>
                     <div className="field">
-                      <label>Treatment Plan</label>
-                      <input className="input" value={treatment} onChange={(e) => setTreatment(e.target.value)} />
+                      <label htmlFor="note-treatment">Treatment plan</label>
+                      <textarea
+                        id="note-treatment"
+                        className="input"
+                        rows={2}
+                        style={{ height: "auto" }}
+                        value={treatment}
+                        onChange={(e) => setTreatment(e.target.value)}
+                        placeholder={NOTE_TEMPLATES[noteTemplate].treatment}
+                      />
                     </div>
                   </div>
+                  <div className="field" style={{ marginBottom: "12px" }}>
+                    <label htmlFor="note-internal">Internal doctor notes</label>
+                    <textarea
+                      id="note-internal"
+                      className="input"
+                      rows={2}
+                      style={{ height: "auto" }}
+                      value={internalDoctorNotes}
+                      onChange={(e) => setInternalDoctorNotes(e.target.value)}
+                    />
+                  </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAddNote(false)}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={resetNoteForm}>
                       Cancel
                     </button>
                     <button type="submit" className="btn btn-primary btn-sm" style={{ background: "var(--secondary)", color: "#fff" }}>
-                      Save Clinical Note
+                      {isAmendingFinalNote ? "Save Amendment" : noteStatus === "draft" ? "Save Draft" : "Finalize Note"}
                     </button>
                   </div>
                 </form>
@@ -650,10 +1088,22 @@ export default function PatientHistoryModal({
                       <strong style={{ fontSize: "14.5px", color: "var(--primary-dark)" }}>
                         Consultation by {note.doctorName}
                       </strong>
-                      <span style={{ fontSize: "12px", color: "var(--muted)" }}>{note.date}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span className="status-badge">{note.status || "final"}</span>
+                        <span style={{ fontSize: "12px", color: "var(--muted)" }}>{note.date}</span>
+                        <button type="button" className="rx2-icon-btn rx2-edit" onClick={() => editNote(note)} aria-label={`Edit note dated ${note.date}`}>
+                          <IconEdit size={14} />
+                        </button>
+                        {(note.status || "final") === "draft" && (
+                          <button type="button" className="rx2-icon-btn rx2-del" onClick={() => void deleteDraftNote(note)} aria-label={`Delete draft note dated ${note.date}`}>
+                            <IconTrash size={14} />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div style={{ fontSize: "13px", color: "var(--ink)", display: "grid", gap: "6px" }}>
+                      {note.template && <span style={{ color: "var(--muted)", fontSize: "11.5px" }}>Template: {note.template}</span>}
                       <div>
                         <strong style={{ color: "var(--primary-dark)" }}>Chief Complaint: </strong>
                         <span>{note.chiefComplaint}</span>
@@ -670,7 +1120,29 @@ export default function PatientHistoryModal({
                         <strong style={{ color: "var(--primary-dark)" }}>Treatment Plan: </strong>
                         <span>{note.treatmentPlan}</span>
                       </div>
+                      {note.internalDoctorNotes && (
+                        <div>
+                          <strong style={{ color: "var(--primary-dark)" }}>Internal Notes: </strong>
+                          <span>{note.internalDoctorNotes}</span>
+                        </div>
+                      )}
                     </div>
+                    {note.amendments && note.amendments.length > 0 && (
+                      <details style={{ marginTop: "10px", fontSize: "12px" }}>
+                        <summary style={{ cursor: "pointer", color: "var(--primary)" }}>
+                          Amendment history ({note.amendments.length})
+                        </summary>
+                        <div style={{ display: "grid", gap: "8px", marginTop: "8px" }}>
+                          {note.amendments.map((amendment, index) => (
+                            <div key={`${note.id}-amendment-${index}`} style={{ background: "#fff", border: "1px solid #E2E5F8", borderRadius: "8px", padding: "10px" }}>
+                              <strong>{amendment.date} · {amendment.doctorName}</strong>
+                              <div>Reason: {amendment.reason}</div>
+                              <div>Prior diagnosis: {amendment.previousVersion.differentialDiagnosis}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
                   </div>
                 ))}
               </div>
