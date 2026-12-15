@@ -1,8 +1,14 @@
 import "server-only";
 
-import { createHmac, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { createPool, type Pool, type RowDataPacket } from "mysql2/promise";
 import { cookies } from "next/headers";
+import {
+  clientIdFromManagedClinicSessionId,
+  getManagedClientDatabaseById,
+  getManagedClientsWithDatabaseCredentials,
+  managedClinicSessionId,
+} from "@/lib/super-admin-db";
 
 export type ClinicId = string;
 export type AdminRole = "admin" | "doctor" | "receptionist" | "pharmacist";
@@ -26,6 +32,7 @@ const DEFAULT_CLINICS: ClinicConfig[] = [
 
 declare global {
   var __appointifyClinicPools: Partial<Record<ClinicId, Pool>> | undefined;
+  var __appointifyManagedClinicPools: Partial<Record<ClinicId, Pool>> | undefined;
 }
 
 interface AdminUserRow extends RowDataPacket {
@@ -104,6 +111,19 @@ function getClinicRegistry() {
   return registry;
 }
 
+export function getConfiguredClinicDatabaseIdentity(clinic: ClinicId) {
+  const config = getClinicRegistry().get(clinic);
+  if (!config) return null;
+  const host = process.env[`${config.envPrefix}_DB_HOST`]?.trim();
+  const database = process.env[`${config.envPrefix}_DB_NAME`]?.trim();
+  if (!host || !database) return null;
+  return {
+    host: host.toLowerCase(),
+    port: Number(process.env[`${config.envPrefix}_DB_PORT`]?.trim() || "3306"),
+    database: database.toLowerCase(),
+  };
+}
+
 function getPool(clinic: ClinicId): Pool {
   const config = getClinicRegistry().get(clinic);
   if (!config) {
@@ -153,6 +173,25 @@ function getPool(clinic: ClinicId): Pool {
   return pool;
 }
 
+function getManagedPool(clinic: ClinicId, connection: NonNullable<Awaited<ReturnType<typeof getManagedClientDatabaseById>>>): Pool {
+  globalThis.__appointifyManagedClinicPools ??= {};
+  const cachedPool = globalThis.__appointifyManagedClinicPools[clinic];
+  if (cachedPool) return cachedPool;
+  const pool = createPool({
+    host: connection.dbHost,
+    port: connection.dbPort,
+    user: connection.dbUsername,
+    password: connection.dbPassword,
+    database: connection.dbName,
+    waitForConnections: true,
+    connectionLimit: 5,
+    connectTimeout: 7000,
+    charset: "utf8mb4",
+  });
+  globalThis.__appointifyManagedClinicPools[clinic] = pool;
+  return pool;
+}
+
 async function derivePassword(password: string, salt: Buffer, keyLength: number) {
   return new Promise<Buffer>((resolve, reject) => {
     scryptCallback(password, salt, keyLength, (error, key) => {
@@ -177,7 +216,7 @@ async function verifyPassword(password: string, storedHash: string | undefined) 
   return validFormat && timingSafeEqual(actual, expected);
 }
 
-async function ensureAdminUsersTable(pool: Pool) {
+export async function ensureAdminUsersTable(pool: Pick<Pool, "execute">) {
   await pool.execute(`
     CREATE TABLE IF NOT EXISTS admin_users (
       id VARCHAR(64) PRIMARY KEY,
@@ -192,6 +231,37 @@ async function ensureAdminUsersTable(pool: Pool) {
       updated_at VARCHAR(64) NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+}
+
+export async function hashClinicPassword(password: string): Promise<string> {
+  if (!password || password.length > 1024) throw new Error("Clinic admin password is invalid.");
+  const salt = randomBytes(16);
+  const hash = await derivePassword(password, salt, 64);
+  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+export async function clinicAdminEmailExistsInConfiguredClinics(email: string): Promise<boolean> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const results = await Promise.allSettled([...getClinicRegistry().keys()].map(async (clinic) => {
+    const pool = getPool(clinic);
+    try {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        "SELECT id FROM admin_users WHERE email = ? LIMIT 1",
+        [normalizedEmail]
+      );
+      return rows.length > 0;
+    } catch (error) {
+      if ((error as { code?: string })?.code !== "ER_NO_SUCH_TABLE") throw error;
+      await ensureAdminUsersTable(pool);
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        "SELECT id FROM admin_users WHERE email = ? LIMIT 1",
+        [normalizedEmail]
+      );
+      return rows.length > 0;
+    }
+  }));
+  if (results.some((result) => result.status === "fulfilled" && result.value)) return true;
+  return false;
 }
 
 async function authenticateInClinic(clinic: ClinicId, email: string, password: string) {
@@ -237,6 +307,43 @@ async function authenticateInClinic(clinic: ClinicId, email: string, password: s
   };
 }
 
+async function authenticateInManagedClinic(
+  managed: NonNullable<Awaited<ReturnType<typeof getManagedClientDatabaseById>>>,
+  email: string,
+  password: string
+) {
+  if (managed.client.status !== "Active" && managed.client.status !== "Trial") {
+    return { accountExists: false, user: null };
+  }
+  const clinic = managedClinicSessionId(managed.client.id);
+  const pool = getManagedPool(clinic, managed);
+  let rows: AdminUserRow[];
+  try {
+    [rows] = await pool.execute<AdminUserRow[]>(
+      `SELECT id, email, password_hash, name, role, doctor_slug, active
+       FROM admin_users WHERE email = ? LIMIT 1`,
+      [email]
+    );
+  } catch (error) {
+    if ((error as { code?: string })?.code !== "ER_NO_SUCH_TABLE") throw error;
+    await ensureAdminUsersTable(pool);
+    [rows] = await pool.execute<AdminUserRow[]>(
+      `SELECT id, email, password_hash, name, role, doctor_slug, active
+       FROM admin_users WHERE email = ? LIMIT 1`,
+      [email]
+    );
+  }
+  const row = rows[0];
+  const passwordMatches = await verifyPassword(password, row?.password_hash);
+  const role = row?.role as AdminRole;
+  return {
+    accountExists: Boolean(row),
+    user: row && row.active === 1 && passwordMatches && VALID_ROLES.has(role)
+      ? { id: row.id, email: row.email, name: row.name, role, clinic, doctorSlug: row.doctor_slug || undefined }
+      : null,
+  };
+}
+
 export async function authenticateClinicUser(email: string, password: string) {
   const normalizedEmail = email.trim().toLowerCase();
   const clinicKeys = [...getClinicRegistry().keys()];
@@ -253,6 +360,31 @@ export async function authenticateClinicUser(email: string, password: string) {
     )
     .map((result) => result.value);
 
+  let managedChecks: Awaited<ReturnType<typeof authenticateInManagedClinic>>[] = [];
+  try {
+    const configuredDatabaseKeys = new Set([...getClinicRegistry().values()].flatMap((config) => {
+      const host = process.env[`${config.envPrefix}_DB_HOST`]?.trim().toLowerCase();
+      const port = process.env[`${config.envPrefix}_DB_PORT`]?.trim() || "3306";
+      const database = process.env[`${config.envPrefix}_DB_NAME`]?.trim().toLowerCase();
+      return host && database ? [`${host}:${port}/${database}`] : [];
+    }));
+    const managedClients = (await getManagedClientsWithDatabaseCredentials()).filter((managed) =>
+      !configuredDatabaseKeys.has(`${managed.dbHost.trim().toLowerCase()}:${managed.dbPort}/${managed.dbName.trim().toLowerCase()}`)
+    );
+    const managedSettled = await Promise.allSettled(
+      managedClients.map((managed) => authenticateInManagedClinic(managed, normalizedEmail, password))
+    );
+    managedChecks = managedSettled.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    managedSettled.forEach((result) => {
+      if (result.status === "rejected") {
+        const msg = result.reason instanceof Error ? result.reason.message : String(result.reason);
+        console.error("[clinic-auth] managed clinic DB error:", msg);
+      }
+    });
+  } catch (error) {
+    console.error("[clinic-auth] managed clinic registry error:", error instanceof Error ? error.message : "Unknown error");
+  }
+
   settled.forEach((result, index) => {
     if (result.status === "rejected") {
       const msg = result.reason instanceof Error ? result.reason.message : String(result.reason);
@@ -260,17 +392,18 @@ export async function authenticateClinicUser(email: string, password: string) {
     }
   });
 
-  if (checks.length === 0) {
+  if (checks.length === 0 && managedChecks.length === 0) {
     const firstRejected = settled.find(
       (result): result is PromiseRejectedResult => result.status === "rejected"
     );
     throw firstRejected?.reason ?? new Error("All clinic databases are unreachable.");
   }
 
-  const matches = checks.flatMap((check) => (check.user ? [check.user] : []));
+  const allChecks = [...checks, ...managedChecks];
+  const matches = allChecks.flatMap((check) => (check.user ? [check.user] : []));
 
   if (matches.length === 0) return { kind: "invalid" as const };
-  if (checks.filter((check) => check.accountExists).length > 1) {
+  if (allChecks.filter((check) => check.accountExists).length > 1) {
     return { kind: "ambiguous" as const };
   }
   return { kind: "authenticated" as const, user: matches[0] };
@@ -329,7 +462,7 @@ export function verifyClinicSession(token: string | undefined): ClinicSession | 
       typeof session.name !== "string" ||
       !isAdminRole(session.role) ||
       typeof session.clinic !== "string" ||
-      !clinics.has(session.clinic) ||
+      (!clinics.has(session.clinic) && !clientIdFromManagedClinicSessionId(session.clinic)) ||
       (session.doctorSlug !== undefined && typeof session.doctorSlug !== "string") ||
       typeof session.expiresAt !== "number" ||
       session.expiresAt <= Math.floor(Date.now() / 1000)
@@ -346,13 +479,24 @@ export async function requireClinicDatabase() {
   const cookieStore = await cookies();
   const session = verifyClinicSession(cookieStore.get(SESSION_COOKIE)?.value);
   if (!session) throw new ClinicUnauthenticatedError("A valid clinic session is required.");
-  return { session, pool: getPool(session.clinic) };
+  const managedClientId = clientIdFromManagedClinicSessionId(session.clinic);
+  if (!managedClientId) return { session, pool: getPool(session.clinic) };
+  const managed = await getManagedClientDatabaseById(managedClientId);
+  if (!managed || (managed.client.status !== "Active" && managed.client.status !== "Trial")) {
+    throw new ClinicUnauthenticatedError("This clinic account is not active.");
+  }
+  return { session, pool: getManagedPool(session.clinic, managed) };
 }
 
-export function getClinicName(clinic: ClinicId) {
+export async function getClinicName(clinic: ClinicId) {
   const config = getClinicRegistry().get(clinic);
-  if (!config) throw new ClinicAuthConfigurationError(`Clinic "${clinic}" is not configured.`);
-  return config.name;
+  if (config) return config.name;
+  const managedClientId = clientIdFromManagedClinicSessionId(clinic);
+  if (managedClientId) {
+    const managed = await getManagedClientDatabaseById(managedClientId);
+    if (managed) return managed.client.clinicName;
+  }
+  throw new ClinicAuthConfigurationError(`Clinic "${clinic}" is not configured.`);
 }
 
 export const clinicSessionCookie = SESSION_COOKIE;

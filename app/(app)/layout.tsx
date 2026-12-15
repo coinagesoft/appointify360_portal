@@ -15,10 +15,11 @@ export default async function AppLayout({
   const cookieStore = await cookies();
   const session = verifyClinicSession(cookieStore.get(clinicSessionCookie)?.value);
   if (!session) redirect("/login");
+  const clinicName = await getClinicName(session.clinic);
 
   return (
     <AdminAppShell
-      clinicName={getClinicName(session.clinic)}
+      clinicName={clinicName}
       userName={session.name}
       userRole={session.role}
     >

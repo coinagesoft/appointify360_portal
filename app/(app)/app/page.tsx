@@ -14,9 +14,12 @@ export default function OverviewPage() {
   const router = useRouter();
   const { role, hasFeature, isReady } = useEntitlements();
   const pharmacistUnavailable = role === "Pharmacist" && !hasFeature("pharmacist_role");
+  const pharmacistHome = role === "Pharmacist" && !pharmacistUnavailable;
   useEffect(() => {
-    if (isReady && pharmacistUnavailable) router.replace("/login");
-  }, [isReady, pharmacistUnavailable, router]);
+    if (!isReady) return;
+    if (pharmacistUnavailable) router.replace("/login");
+    else if (pharmacistHome) router.replace("/app/medicines");
+  }, [isReady, pharmacistHome, pharmacistUnavailable, router]);
   const data = useClinicData("overview");
   const emptyRevenue: RevenueSummary = {
     totalRevenue: 0,
@@ -56,6 +59,7 @@ export default function OverviewPage() {
 
   if (!isReady) return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
   if (pharmacistUnavailable) return null;
+  if (pharmacistHome) return <section className="dash-panel gallery-skeleton" style={{ minHeight: "180px", display: "grid", placeItems: "center" }}>Opening Medicines &amp; Inventory…</section>;
   if (data.loading) {
     return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
   }

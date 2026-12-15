@@ -102,7 +102,7 @@ export default function AdminHeader({
       <header className="admin-topbar">
         <div className="admin-topbar-inner">
           <div className="admin-topbar-left" style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
-            <Link href="/app" className="admin-brand-link" title="Clinic Management Portal">
+            <Link href={role === "Pharmacist" ? "/app/medicines" : "/app"} className="admin-brand-link" title="Clinic Management Portal">
               <strong suppressHydrationWarning>{clinicNameOverride || clinicName}</strong>
               <span suppressHydrationWarning>Management Portal</span>
             </Link>

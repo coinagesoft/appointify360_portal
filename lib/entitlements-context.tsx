@@ -8,6 +8,7 @@ import {
   DEFAULT_DYNAMIC_PLANS,
   loadSuperAdminState,
   mapFeaturesToPlanFlags,
+  getClientFeatureKeys,
   setActiveTenantClient,
 } from "./super-admin-store";
 import type { ExistingFeatureKey } from "./super-admin-store";
@@ -59,7 +60,7 @@ export function EntitlementsProvider({
   const [doctorName, setDoctorName] = useState(initialDoctorName || "Dr. Tejas Kolhe");
   const [isReady, setIsReady] = useState(false);
 
-  const syncFromStore = useCallback(() => {
+  const syncFromStore = useCallback(async () => {
     const state = loadSuperAdminState();
     setAvailablePlans(state.plans);
     setClients(state.clients);
@@ -78,7 +79,14 @@ export function EntitlementsProvider({
         ) || null
       : null;
 
-    const client = sessionMatchedClient || state.clients.find((c) => c.id === state.activeClientId) || null;
+    let activeClientFromBrowser: ClientTenant | null = null;
+    try {
+      const rawActiveClient = localStorage.getItem("appointify_active_client_json");
+      if (rawActiveClient) activeClientFromBrowser = JSON.parse(rawActiveClient) as ClientTenant;
+    } catch {
+      activeClientFromBrowser = null;
+    }
+    const client = sessionMatchedClient || state.clients.find((c) => c.id === state.activeClientId) || activeClientFromBrowser;
     setActiveClientState(client);
 
     // A matched client must always use its assigned plan; saved browser choices are a fallback only.
@@ -112,6 +120,26 @@ export function EntitlementsProvider({
       setClinicName(client.clinicName);
       setDoctorName(client.doctorName);
     }
+    try {
+      const response = await fetch("/api/clinic/entitlements", { cache: "no-store" });
+      if (response.ok) {
+        const central = await response.json();
+        if (Array.isArray(central.plans)) setAvailablePlans(central.plans);
+        if (central.client) {
+          setClients([central.client]);
+          setActiveClientState(central.client);
+          setClinicName(central.client.clinicName);
+          setDoctorName(central.client.doctorName);
+        }
+        if (central.plan?.id) {
+          setPlanId(central.plan.id);
+          localStorage.setItem("appointify_plan_id", central.plan.id);
+          localStorage.setItem("appointify_plan", central.plan.name);
+        }
+      }
+    } catch {
+      // Keep the locally cached entitlement while the platform service is unavailable.
+    }
     setIsReady(true);
   }, [initialClinicName, initialUserRole]);
 
@@ -129,6 +157,11 @@ export function EntitlementsProvider({
   const activePlanObj = useMemo(() => {
     return availablePlans.find((p) => p.id === planId) || availablePlans[0] || DEFAULT_DYNAMIC_PLANS[0];
   }, [availablePlans, planId]);
+
+  const activeFeatureKeys = useMemo(
+    () => activeClient ? getClientFeatureKeys(activeClient, activePlanObj) : activePlanObj.features,
+    [activeClient, activePlanObj]
+  );
 
   const plan = activePlanObj.name;
 
@@ -157,14 +190,14 @@ export function EntitlementsProvider({
   }
 
   const features = useMemo(
-    () => mapFeaturesToPlanFlags(activePlanObj.features, activePlanObj.limits.doctors),
-    [activePlanObj]
+    () => mapFeaturesToPlanFlags(activeFeatureKeys, activePlanObj.limits.doctors),
+    [activeFeatureKeys, activePlanObj.limits.doctors]
   );
 
   const canAccess = useCallback((feature: keyof PlanFeatures) => features[feature] === true, [features]);
   const hasFeature = useCallback(
-    (feature: ExistingFeatureKey) => activePlanObj.features.includes(feature),
-    [activePlanObj]
+    (feature: ExistingFeatureKey) => activeFeatureKeys.includes(feature),
+    [activeFeatureKeys]
   );
 
   return (

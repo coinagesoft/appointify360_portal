@@ -6,11 +6,6 @@ import { useEffect, useState } from "react";
 import {
   DEFAULT_DYNAMIC_PLANS,
   DynamicPlan,
-  loadSuperAdminState,
-  provisionSeparateClientDatabase,
-  saveSuperAdminClients,
-  setActiveTenantClient,
-  ClientTenant,
 } from "@/lib/super-admin-store";
 
 const initialForm = {
@@ -33,19 +28,19 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    const state = loadSuperAdminState();
-    setPlans(state.plans);
-
-    const params = new URLSearchParams(window.location.search);
-    const planParam = params.get("plan");
-    if (planParam) {
-      const match = state.plans.find(
-        (p) => p.id === planParam || p.name.toLowerCase() === planParam.toLowerCase()
-      );
-      if (match) setSelectedPlanId(match.id);
-    } else if (state.plans[0]) {
-      setSelectedPlanId(state.plans[0].id);
-    }
+    let alive = true;
+    fetch("/api/plans", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Plans unavailable")))
+      .then((data) => {
+        if (!alive || !Array.isArray(data.plans) || data.plans.length === 0) return;
+        setPlans(data.plans);
+        const params = new URLSearchParams(window.location.search);
+        const planParam = params.get("plan");
+        const match = data.plans.find((p: DynamicPlan) => p.id === planParam || p.name.toLowerCase() === planParam?.toLowerCase());
+        setSelectedPlanId(match?.id || data.plans[0]?.id || "");
+      })
+      .catch(() => { if (alive) setPlans(DEFAULT_DYNAMIC_PLANS); });
+    return () => { alive = false; };
   }, []);
 
   const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
@@ -68,39 +63,21 @@ export default function RegisterPage() {
     return Object.keys(next).length === 0;
   }
 
-  function submitDetails() {
+  async function submitDetails() {
     if (!validate()) return;
-
-    const state = loadSuperAdminState();
-    const newId = `CLT-${Math.floor(104 + Math.random() * 890)}`;
-    const provisionedDb = provisionSeparateClientDatabase(
-      newId,
-      form.subdomain,
-      "MySQL 8.0 (Isolated Schema)"
-    );
-
-    const newClient: ClientTenant = {
-      id: newId,
-      clinicName: form.clinic.trim(),
-      doctorName: form.doctor.trim(),
-      specialty: form.specialty.trim(),
-      email: form.email.trim(),
-      phone: form.phone.trim(),
-      city: form.city.trim(),
-      subdomain: form.subdomain.trim().toLowerCase(),
-      customDomain: form.domain.trim() || undefined,
-      planId: selectedPlan.id,
-      status: "Pending",
-      createdAt: new Date().toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }),
-      database: provisionedDb,
-    };
-
-    saveSuperAdminClients([newClient, ...state.clients]);
-    setActiveTenantClient(newClient, state.plans);
+    if (!selectedPlan) return;
+    let result: { error?: string } = {};
+    try {
+      const response = await fetch("/api/portal/register", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, planId: selectedPlan.id }),
+      });
+      result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Registration could not be submitted.");
+    } catch (error) {
+      setErrors((current) => ({ ...current, form: error instanceof Error ? error.message : "Registration could not be submitted." }));
+      return;
+    }
     localStorage.setItem("appointify_registration", JSON.stringify({ ...form, plan: selectedPlan.name }));
     localStorage.setItem("appointify_plan", selectedPlan.name);
     localStorage.setItem("appointify_plan_id", selectedPlan.id);
@@ -177,6 +154,7 @@ export default function RegisterPage() {
                   Your address: <strong>{form.subdomain || "yourclinic"}.appointify.com</strong>
                 </div>
               </div>
+              {errors.form && <div className="field-error" role="alert">{errors.form}</div>}
               <div className="form-actions">
                 <button className="btn btn-ghost" type="button" onClick={() => setStep(1)}>Back</button>
                 <button className="btn btn-primary" type="button" onClick={submitDetails}>Submit request</button>

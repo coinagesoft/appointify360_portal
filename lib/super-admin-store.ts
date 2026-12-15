@@ -157,6 +157,10 @@ export const EXISTING_FEATURES: ExistingFeatureDef[] = [
   },
 ];
 
+export const DEFAULT_CORE_FEATURE_KEYS: ExistingFeatureKey[] = EXISTING_FEATURES
+  .filter((feature) => feature.category === "Core Practice")
+  .map((feature) => feature.key);
+
 export const FEATURE_BY_KEY: Record<ExistingFeatureKey, ExistingFeatureDef> = EXISTING_FEATURES.reduce(
   (acc, item) => {
     acc[item.key] = item;
@@ -185,6 +189,10 @@ export interface ClientDatabaseConfig {
   dbPort: string;
   dbUsername: string;
   dbPasswordMasked: string;
+  /** Plaintext is accepted only from the authenticated Super Admin write form; persisted encrypted server-side. */
+  dbPassword?: string;
+  /** Internal encrypted representation stored in the platform database; never returned to clients. */
+  dbPasswordEncrypted?: string;
   isolationMode: "Separate Isolated Database";
   tablesProvisioned: string[];
   storageUsedMb: number;
@@ -203,6 +211,10 @@ export interface ClientTenant {
   subdomain: string;
   customDomain?: string;
   planId: string;
+  featureOverrides?: {
+    enabled: ExistingFeatureKey[];
+    disabled: ExistingFeatureKey[];
+  };
   status: "Active" | "Trial" | "Pending" | "Suspended";
   createdAt: string;
   database: ClientDatabaseConfig;
@@ -396,6 +408,13 @@ export interface SuperAdminState {
   activeClientId: string;
 }
 
+export function getClientFeatureKeys(client: ClientTenant, plan?: DynamicPlan): ExistingFeatureKey[] {
+  const base = plan?.features || [];
+  const enabled = client.featureOverrides?.enabled || [];
+  const disabled = new Set(client.featureOverrides?.disabled || []);
+  return Array.from(new Set([...base, ...enabled])).filter((key) => !disabled.has(key));
+}
+
 export function loadSuperAdminState(): SuperAdminState {
   if (typeof window === "undefined") {
     return {
@@ -448,6 +467,8 @@ export function saveSuperAdminClients(clients: ClientTenant[]) {
 export function setActiveTenantClient(client: ClientTenant, plans: DynamicPlan[]) {
   if (typeof window === "undefined") return;
   localStorage.setItem(ACTIVE_CLIENT_KEY, client.id);
+  localStorage.setItem("appointify_active_client_json", JSON.stringify(client));
+  localStorage.setItem("appointify_feature_overrides", JSON.stringify(client.featureOverrides || { enabled: [], disabled: [] }));
   const assignedPlan = plans.find((p) => p.id === client.planId);
   if (assignedPlan) {
     localStorage.setItem("appointify_plan", assignedPlan.name);
@@ -477,7 +498,8 @@ export function provisionSeparateClientDatabase(
   customDbName?: string,
   customHost?: string
 ): ClientDatabaseConfig {
-  const cleanSub = subdomain.toLowerCase().replace(/[^a-z0-9]/g, "") || "clinic";
+  const clientSuffix = clientId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(-12) || "new";
+  const cleanSub = subdomain.toLowerCase().replace(/[^a-z0-9]/g, "") || `clinic${clientSuffix}`;
   const dbName = customDbName?.trim() || `appointify_db_${cleanSub}`;
   const dbHost =
     customHost?.trim() ||
@@ -487,33 +509,13 @@ export function provisionSeparateClientDatabase(
   const dbPort = engine.includes("PostgreSQL") ? "5432" : "3306";
   const namespace = `appointify_tenant_db_${clientId}`;
 
-  // Initialize separate local DB payload for this client in localStorage
-  if (typeof window !== "undefined") {
-    const initialDbSnapshot = {
-      schemaVersion: 1,
-      dbName,
-      engine,
-      provisionedAt: new Date().toISOString(),
-      tables: TENANT_TABLES,
-      records: {
-        appointments: 0,
-        patients: 0,
-        prescriptions: 0,
-        medicines: 0,
-        pathology_samples: 0,
-        payments: 0,
-      },
-    };
-    localStorage.setItem(namespace, JSON.stringify(initialDbSnapshot));
-  }
-
   return {
     dbName,
     dbEngine: engine,
     dbHost,
     dbPort,
     dbUsername: `tenant_${cleanSub}`,
-    dbPasswordMasked: `${cleanSub.slice(0, 2)}_••••••••••••${Math.random().toString(16).slice(2, 6)}`,
+    dbPasswordMasked: "Not configured",
     isolationMode: "Separate Isolated Database",
     tablesProvisioned: TENANT_TABLES,
     storageUsedMb: 0.4,

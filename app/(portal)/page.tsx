@@ -2,27 +2,25 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  DEFAULT_DYNAMIC_PLANS,
-  DynamicPlan,
-  EXISTING_FEATURES,
-  FEATURE_BY_KEY,
-  loadSuperAdminState,
-} from "@/lib/super-admin-store";
+import { DEFAULT_DYNAMIC_PLANS, DynamicPlan, EXISTING_FEATURES, FEATURE_BY_KEY } from "@/lib/super-admin-store";
 
 export default function PlansPage() {
   const [plans, setPlans] = useState<DynamicPlan[]>(DEFAULT_DYNAMIC_PLANS);
   const [activePlan, setActivePlan] = useState<string | null>(null);
 
   useEffect(() => {
-    const sync = () => {
-      const state = loadSuperAdminState();
-      setPlans(state.plans);
-      setActivePlan(localStorage.getItem("appointify_plan"));
-    };
-    sync();
-    window.addEventListener("appointify:superadmin-updated", sync);
-    return () => window.removeEventListener("appointify:superadmin-updated", sync);
+    let alive = true;
+    fetch("/api/plans", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Plans unavailable")))
+      .then((data) => {
+        if (alive && Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
+      })
+      .catch(() => {
+        // Keep the built-in plans visible if the platform database is temporarily unavailable.
+        if (alive) setPlans(DEFAULT_DYNAMIC_PLANS);
+      });
+    setActivePlan(localStorage.getItem("appointify_plan"));
+    return () => { alive = false; };
   }, []);
 
   return (

@@ -20,9 +20,11 @@ import {
 interface PlansManagerTabProps {
   plans: DynamicPlan[];
   onSavePlans: (nextPlans: DynamicPlan[]) => void;
+  coreFeatureKeys: ExistingFeatureKey[];
+  onSaveCoreFeatureKeys: (nextKeys: ExistingFeatureKey[]) => Promise<void>;
 }
 
-export default function PlansManagerTab({ plans, onSavePlans }: PlansManagerTabProps) {
+export default function PlansManagerTab({ plans, onSavePlans, coreFeatureKeys, onSaveCoreFeatureKeys }: PlansManagerTabProps) {
   const [toast, setToast] = useState("");
   const [editingPlan, setEditingPlan] = useState<DynamicPlan | null>(null);
   const [showNewPlanModal, setShowNewPlanModal] = useState(false);
@@ -103,6 +105,17 @@ export default function PlansManagerTab({ plans, onSavePlans }: PlansManagerTabP
     });
     onSavePlans(next);
     notify(`Moved "${FEATURE_BY_KEY[featureKey].shortLabel}" to ${toPlan?.name || "target plan"}`);
+  }
+
+  async function handleToggleCoreClassification(featureKey: ExistingFeatureKey) {
+    const isCore = coreFeatureKeys.includes(featureKey);
+    const next = isCore ? coreFeatureKeys.filter((key) => key !== featureKey) : [...coreFeatureKeys, featureKey];
+    try {
+      await onSaveCoreFeatureKeys(next);
+      notify(`${FEATURE_BY_KEY[featureKey].shortLabel} marked as ${isCore ? "optional" : "Core Practice"}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save feature classification.");
+    }
   }
 
   function handleSavePlanEdit(e: React.FormEvent) {
@@ -322,7 +335,7 @@ export default function PlansManagerTab({ plans, onSavePlans }: PlansManagerTabP
                       <div key={fKey} className="sa-feature-row">
                         <div style={{ minWidth: 0 }}>
                           <div className="sa-feature-title">✓ {def.shortLabel}</div>
-                          <div className="sa-feature-cat">{def.category}</div>
+                          <div className="sa-feature-cat">{def.category} · {coreFeatureKeys.includes(fKey) ? "Core Practice" : "Optional"}</div>
                         </div>
 
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -389,6 +402,7 @@ export default function PlansManagerTab({ plans, onSavePlans }: PlansManagerTabP
               <tr>
                 <th>Existing Platform Feature</th>
                 <th>Category</th>
+                <th>Classification</th>
                 {plans.map((p) => (
                   <th key={p.id} style={{ textAlign: "center" }}>
                     {p.name}
@@ -415,6 +429,16 @@ export default function PlansManagerTab({ plans, onSavePlans }: PlansManagerTabP
                   </td>
                   <td>
                     <span className="reason-pill">{ef.category}</span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className={`sa-feature-class-toggle ${coreFeatureKeys.includes(ef.key) ? "is-core" : "is-optional"}`}
+                      onClick={() => handleToggleCoreClassification(ef.key)}
+                      aria-label={`Mark ${ef.shortLabel} as ${coreFeatureKeys.includes(ef.key) ? "optional" : "Core Practice"}`}
+                    >
+                      {coreFeatureKeys.includes(ef.key) ? "Core Practice" : "Optional"}
+                    </button>
                   </td>
                   {plans.map((p) => {
                     const enabled = p.features.includes(ef.key);

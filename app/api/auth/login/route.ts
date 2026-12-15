@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     const response = NextResponse.json({
       authenticated: true,
       clinic: result.user.clinic,
-      clinicName: getClinicName(result.user.clinic),
+      clinicName: await getClinicName(result.user.clinic),
     });
     response.cookies.set(clinicSessionCookie, createClinicSession(result.user), {
       httpOnly: true,

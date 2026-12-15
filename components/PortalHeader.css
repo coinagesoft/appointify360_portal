@@ -60,3 +60,20 @@
 .a360-bar, .a360-nav { border-color: var(--line); }
 .a360-toggle span { background: var(--primary-dark); }
 .a360-cta { background: var(--brand-gradient); }
+
+
+.a360-mark {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+.a360-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+}

@@ -1,11 +1,14 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   ClientTenant,
   ClientDatabaseConfig,
   DynamicPlan,
+  ExistingFeatureKey,
+  EXISTING_FEATURES,
+  getClientFeatureKeys,
   provisionSeparateClientDatabase,
 } from "@/lib/super-admin-store";
 import {
@@ -23,7 +26,7 @@ interface ClientsManagerTabProps {
   clients: ClientTenant[];
   plans: DynamicPlan[];
   activeClientId: string;
-  onAddClient: (client: ClientTenant) => void;
+  onAddClient: (client: ClientTenant, clinicAdminPassword: string) => Promise<void>;
   onUpdateClient: (updated: ClientTenant) => void;
   onDeleteClient: (id: string) => void;
   onLaunchClientPortal: (client: ClientTenant) => void;
@@ -44,6 +47,8 @@ export default function ClientsManagerTab({
   const [statusFilter, setStatusFilter] = useState("all");
   const [showAddModal, setShowAddModal] = useState(false);
   const [inspectDbClient, setInspectDbClient] = useState<ClientTenant | null>(null);
+  const [featureEditorClientId, setFeatureEditorClientId] = useState<string | null>(null);
+  const [featureSearch, setFeatureSearch] = useState("");
   const [toast, setToast] = useState("");
 
   // Add client form state
@@ -52,6 +57,7 @@ export default function ClientsManagerTab({
   const [specialty, setSpecialty] = useState("General & Multispeciality");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [clinicAdminPassword, setClinicAdminPassword] = useState("");
   const [city, setCity] = useState("Pune");
   const [subdomain, setSubdomain] = useState("");
   const [customDomain, setCustomDomain] = useState("");
@@ -61,12 +67,39 @@ export default function ClientsManagerTab({
   // Separate DB configuration state
   const [dbEngine, setDbEngine] = useState<ClientDatabaseConfig["dbEngine"]>("MySQL 8.0 (Isolated Schema)");
   const [customDbName, setCustomDbName] = useState("");
-  const [customDbHost, setCustomDbHost] = useState("db-node-01.appointify.internal");
+  const [customDbHost, setCustomDbHost] = useState("");
+  const [customDbUsername, setCustomDbUsername] = useState("");
+  const [customDbPassword, setCustomDbPassword] = useState("");
+  const [creatingClient, setCreatingClient] = useState(false);
 
   function notify(msg: string) {
     setToast(msg);
     setTimeout(() => setToast(""), 3200);
   }
+
+  function openFeatureDrawer(clientId: string) {
+    setFeatureSearch("");
+    setFeatureEditorClientId(clientId);
+  }
+
+  function closeFeatureDrawer() {
+    setFeatureEditorClientId(null);
+  }
+
+  // Close drawer with Escape and lock page scroll while it is open
+  useEffect(() => {
+    if (!featureEditorClientId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFeatureEditorClientId(null);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [featureEditorClientId]);
 
   const filteredClients = useMemo(() => {
     return clients.filter((c) => {
@@ -92,13 +125,37 @@ export default function ClientsManagerTab({
     if (!customDbName || customDbName.startsWith("appointify_db_")) {
       setCustomDbName(clean ? `appointify_db_${clean}` : "");
     }
+    if (!customDbUsername || customDbUsername.startsWith("tenant_")) {
+      setCustomDbUsername(clean ? `tenant_${clean}` : "");
+    }
   }
 
-  function handleCreateClient(e: React.FormEvent) {
-    e.preventDefault();
-    if (!clinicName.trim() || !doctorName.trim() || !subdomain.trim()) return;
+  function toggleClientFeature(client: ClientTenant, feature: ExistingFeatureKey, enabled: boolean) {
+    const plan = plans.find((item) => item.id === client.planId);
+    const isInPlan = Boolean(plan?.features.includes(feature));
+    const current = client.featureOverrides || { enabled: [], disabled: [] };
+    const enabledOverrides = current.enabled.filter((key) => key !== feature);
+    const disabledOverrides = current.disabled.filter((key) => key !== feature);
+    if (enabled && !isInPlan) enabledOverrides.push(feature);
+    if (!enabled && isInPlan) disabledOverrides.push(feature);
+    onUpdateClient({
+      ...client,
+      featureOverrides: { enabled: enabledOverrides, disabled: disabledOverrides },
+    });
+    const featureLabel = EXISTING_FEATURES.find((item) => item.key === feature)?.shortLabel || feature;
+    notify(`${featureLabel} ${enabled ? "enabled" : "disabled"} for ${client.clinicName}`);
+  }
 
-    const newId = `CLT-${Math.floor(104 + Math.random() * 890)}`;
+  function resetClientFeatures(client: ClientTenant) {
+    onUpdateClient({ ...client, featureOverrides: { enabled: [], disabled: [] } });
+    notify(`${client.clinicName} now uses the plan's default features`);
+  }
+
+  async function handleCreateClient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!clinicName.trim() || !doctorName.trim() || !email.trim() || !clinicAdminPassword.trim() || !customDbHost.trim() || !customDbUsername.trim() || !customDbPassword.trim()) return;
+
+    const newId = `CLT-${globalThis.crypto.randomUUID()}`;
     const provisionedDb = provisionSeparateClientDatabase(
       newId,
       subdomain,
@@ -112,7 +169,7 @@ export default function ClientsManagerTab({
       clinicName: clinicName.trim(),
       doctorName: doctorName.trim(),
       specialty: specialty.trim() || "General Medicine",
-      email: email.trim() || `admin@${subdomain}.com`,
+      email: email.trim().toLowerCase(),
       phone: phone.trim() || "9876543210",
       city: city.trim() || "Pune",
       subdomain: subdomain.trim(),
@@ -124,24 +181,68 @@ export default function ClientsManagerTab({
         month: "short",
         year: "numeric",
       }),
-      database: provisionedDb,
+      database: {
+        ...provisionedDb,
+        dbHost: customDbHost.trim(),
+        dbUsername: customDbUsername.trim(),
+        dbPassword: customDbPassword,
+        dbPasswordMasked: "••••••••",
+      },
     };
 
-    onAddClient(newClient);
-    setShowAddModal(false);
-    notify(`Client "${newClient.clinicName}" created with separate DB "${provisionedDb.dbName}"`);
+    setCreatingClient(true);
+    try {
+      await onAddClient(newClient, clinicAdminPassword);
+      setShowAddModal(false);
+      notify(`Client "${newClient.clinicName}" and clinic admin account created`);
 
-    setClinicName("");
-    setDoctorName("");
-    setPhone("");
-    setEmail("");
-    setSubdomain("");
-    setCustomDomain("");
-    setCustomDbName("");
+      setClinicName("");
+      setDoctorName("");
+      setPhone("");
+      setEmail("");
+      setClinicAdminPassword("");
+      setSubdomain("");
+      setCustomDomain("");
+      setCustomDbName("");
+      setCustomDbHost("");
+      setCustomDbUsername("");
+      setCustomDbPassword("");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not create clinic and admin account");
+    } finally {
+      setCreatingClient(false);
+      setCustomDbPassword("");
+      setClinicAdminPassword("");
+    }
   }
 
   const activeCount = clients.filter((c) => c.status === "Active").length;
   const totalStorageMb = clients.reduce((sum, c) => sum + c.database.storageUsedMb, 0).toFixed(1);
+
+  // Drawer data (derived live from props so toggles update instantly)
+  const drawerClient = featureEditorClientId ? clients.find((c) => c.id === featureEditorClientId) || null : null;
+  const drawerPlan = drawerClient ? plans.find((p) => p.id === drawerClient.planId) || plans[0] : undefined;
+  const drawerEnabled = drawerClient ? getClientFeatureKeys(drawerClient, drawerPlan) : [];
+  const drawerOverrideCount = drawerClient
+    ? EXISTING_FEATURES.filter(
+        (f) => drawerEnabled.includes(f.key) !== Boolean(drawerPlan?.features.includes(f.key))
+      ).length
+    : 0;
+
+  const drawerGroups = useMemo(() => {
+    const q = featureSearch.trim().toLowerCase();
+    const list = EXISTING_FEATURES.filter((f) => {
+      if (!q) return true;
+      return f.label.toLowerCase().includes(q) || f.shortLabel.toLowerCase().includes(q) || f.category.toLowerCase().includes(q);
+    });
+    const map = new Map<string, typeof EXISTING_FEATURES>();
+    list.forEach((f) => {
+      const arr = map.get(f.category) || [];
+      arr.push(f);
+      map.set(f.category, arr as typeof EXISTING_FEATURES);
+    });
+    return Array.from(map.entries());
+  }, [featureSearch]);
 
   return (
     <div className="tab-pane-fade">
@@ -258,7 +359,7 @@ export default function ClientsManagerTab({
               Registered Clinic Customers ({filteredClients.length})
             </h4>
             <span className="results-total-sub">
-              Stored locally with isolated DB namespaces per tenant
+              Platform records are centralized; clinic data stays in its clinic database
             </span>
           </div>
         </div>
@@ -286,15 +387,22 @@ export default function ClientsManagerTab({
                 filteredClients.map((client) => {
                   const assignedPlan = plans.find((p) => p.id === client.planId) || plans[0];
                   const isActivePortal = client.id === activeClientId;
+                  const effectiveFeatures = getClientFeatureKeys(client, assignedPlan);
+                  const isDrawerOpenForRow = featureEditorClientId === client.id;
 
                   return (
-                    <tr key={client.id}>
+                    <tr key={client.id} className={isDrawerOpenForRow ? "sa-row-selected" : ""}>
                       <td>
                         <div className="cell-patient" style={{ gap: 3 }}>
                           <div className="patient-name-row">
-                            <strong style={{ color: "var(--primary-dark)", fontSize: 14.5 }}>
+                            <button
+                              type="button"
+                              className="sa-clinic-link"
+                              title="Open feature access"
+                              onClick={() => openFeatureDrawer(client.id)}
+                            >
                               {client.clinicName}
-                            </strong>
+                            </button>
                             {isActivePortal && (
                               <span className="patient-repeat-count-pill">Active Portal</span>
                             )}
@@ -309,7 +417,7 @@ export default function ClientsManagerTab({
                       <td>
                         <div className="cell-patient" style={{ gap: 3 }}>
                           <strong style={{ color: "var(--primary)", fontSize: 13.5 }}>
-                            {client.subdomain}.appointify.in
+                            {client.subdomain ? `${client.subdomain}.appointify.in` : "No subdomain"}
                           </strong>
                           <span className="patient-meta" style={{ color: "#44476A" }}>
                             {client.phone}
@@ -320,9 +428,7 @@ export default function ClientsManagerTab({
 
                       <td>
                         <div className="cell-patient" style={{ gap: 5 }}>
-                          <span className="sa-db-pill">
-                            {client.database.dbName}
-                          </span>
+                          <span className="sa-db-pill">{client.database.dbName}</span>
                           <span className="patient-meta">
                             {client.database.dbEngine.split(" ")[0]} &bull; {client.database.tablesProvisioned.length} tables
                           </span>
@@ -384,6 +490,15 @@ export default function ClientsManagerTab({
                             type="button"
                             className="action-pill action-pill-notes"
                             style={{ width: "auto", padding: "0 12px" }}
+                            title="Manage the features enabled for this clinic"
+                            onClick={() => openFeatureDrawer(client.id)}
+                          >
+                            <span>Features ({effectiveFeatures.length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="action-pill action-pill-notes"
+                            style={{ width: "auto", padding: "0 12px" }}
                             title="Inspect Separate Database Schema & Credentials"
                             onClick={() => setInspectDbClient(client)}
                           >
@@ -410,6 +525,7 @@ export default function ClientsManagerTab({
                               onClick={() => {
                                 if (confirm(`Remove client "${client.clinicName}" and its isolated database record?`)) {
                                   onDeleteClient(client.id);
+                                  if (featureEditorClientId === client.id) closeFeatureDrawer();
                                   notify(`Removed client ${client.clinicName}`);
                                 }
                               }}
@@ -428,193 +544,271 @@ export default function ClientsManagerTab({
         </div>
       </div>
 
-      {/* Add Client + Provision Separate DB Modal */}
-      {showAddModal && (
-        <div className="modal-backdrop" role="presentation" style={{ zIndex: 130 }}>
-          <section
-            className="modal-card"
+      {/* Feature Access Drawer (opens from the right) */}
+      {drawerClient && (
+        <div className="sa-drawer-backdrop" onClick={closeFeatureDrawer} role="presentation">
+          <aside
+            className="sa-drawer"
             role="dialog"
             aria-modal="true"
-            style={{ maxWidth: "680px", width: "95%" }}
+            aria-label={`Feature access for ${drawerClient.clinicName}`}
+            onClick={(e) => e.stopPropagation()}
           >
-            <div className="modal-heading">
-              <div>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--cta)", textTransform: "uppercase" }}>
-                  Tenant Onboarding &amp; DB Provisioning
-                </span>
-                <h2 style={{ margin: "2px 0 0" }}>Add New Client with Separate DB</h2>
+            <header className="sa-drawer-head">
+              <div className="sa-drawer-title">
+                <span className="sa-drawer-kicker">Feature access</span>
+                <h2>{drawerClient.clinicName}</h2>
+                <div className="sa-drawer-meta">
+                  <span className="sa-drawer-plan">{drawerPlan?.name || "No"} plan</span>
+                  <span>{drawerEnabled.length} of {EXISTING_FEATURES.length} enabled</span>
+                  {drawerOverrideCount > 0 && (
+                    <span className="sa-drawer-custom">{drawerOverrideCount} custom</span>
+                  )}
+                </div>
               </div>
-              <button type="button" onClick={() => setShowAddModal(false)} aria-label="Close">
+              <button type="button" className="sa-drawer-close" onClick={closeFeatureDrawer} aria-label="Close">
                 <IconCross size={18} />
               </button>
+            </header>
+
+            <div className="sa-drawer-search">
+              <input
+                className="admin-search-input"
+                placeholder="Search features..."
+                value={featureSearch}
+                onChange={(e) => setFeatureSearch(e.target.value)}
+              />
             </div>
 
-            <form onSubmit={handleCreateClient} style={{ paddingTop: 18 }}>
-              <h4 style={{ fontSize: 14, color: "var(--primary-dark)", margin: "0 0 12px" }}>
-                1. Clinic &amp; Owner Details
-              </h4>
-              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 12 }}>
-                <div className="field">
-                  <label>Clinic Name *</label>
-                  <input
-                    className="input"
-                    placeholder="e.g. Apex Care Hospital"
-                    value={clinicName}
-                    onChange={(e) => setClinicName(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label>Primary Doctor / Owner *</label>
-                  <input
-                    className="input"
-                    placeholder="e.g. Dr. Sneha Kulkarni"
-                    value={doctorName}
-                    onChange={(e) => setDoctorName(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
+            <div className="sa-drawer-body">
+              {drawerGroups.length === 0 ? (
+                <div className="widget-empty-note">No features match your search.</div>
+              ) : (
+                drawerGroups.map(([category, features]) => (
+                  <section key={category} className="sa-drawer-group">
+                    <h3>{category}</h3>
+                    {features.map((feature) => {
+                      const inPlan = Boolean(drawerPlan?.features.includes(feature.key));
+                      const checked = drawerEnabled.includes(feature.key);
+                      const isOverride = checked !== inPlan;
+                      return (
+                        <label key={feature.key} className={`sa-drawer-item ${checked ? "is-on" : ""}`}>
+                          <span className="sa-drawer-item-copy">
+                            <strong>{feature.shortLabel}</strong>
+                            <small className={isOverride ? "is-override" : ""}>
+                              {isOverride ? (checked ? "Added for this clinic" : "Turned off for this clinic") : inPlan ? "Included in plan" : "Not in plan"}
+                            </small>
+                          </span>
+                          <input
+                            type="checkbox"
+                            className="sa-switch-input"
+                            checked={checked}
+                            onChange={(e) => toggleClientFeature(drawerClient, feature.key, e.target.checked)}
+                          />
+                          <span className="sa-switch" aria-hidden="true" />
+                        </label>
+                      );
+                    })}
+                  </section>
+                ))
+              )}
+            </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-                <div className="field">
-                  <label>Specialty</label>
-                  <input className="input" value={specialty} onChange={(e) => setSpecialty(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label>Phone</label>
-                  <input className="input" placeholder="9876543210" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label>City</label>
-                  <input className="input" value={city} onChange={(e) => setCity(e.target.value)} />
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-                <div className="field">
-                  <label>Email</label>
-                  <input className="input" placeholder="doctor@clinic.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label>Subdomain *</label>
-                  <input
-                    className="input"
-                    placeholder="apexcare"
-                    value={subdomain}
-                    onChange={(e) => handleSubdomainChange(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label>Custom Domain (optional)</label>
-                  <input className="input" placeholder="apexcare.in" value={customDomain} onChange={(e) => setCustomDomain(e.target.value)} />
-                </div>
-              </div>
-
-              <h4 style={{ fontSize: 14, color: "var(--primary-dark)", margin: "8px 0 10px" }}>
-                2. Assign Plan &amp; Account Status
-              </h4>
-              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
-                <div className="field">
-                  <label>Assigned Plan</label>
-                  <select className="select" value={selectedPlanId} onChange={(e) => setSelectedPlanId(e.target.value)}>
-                    {plans.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} Plan ({p.features.length} features · {p.limits.doctors})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Account Status</label>
-                  <select className="select" value={status} onChange={(e) => setStatus(e.target.value as ClientTenant["status"])}>
-                    <option value="Active">Active</option>
-                    <option value="Trial">Trial (14 Days)</option>
-                    <option value="Pending">Pending Approval</option>
-                  </select>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "#F6F7FF",
-                  border: "1.5px solid #D6E5F0",
-                  borderRadius: "14px",
-                  padding: "16px 18px",
-                  marginTop: 6,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-                  <h4 style={{ fontSize: 14, color: "var(--primary-dark)", margin: 0 }}>
-                    3. Separate Isolated Database Configuration
-                  </h4>
-                  <span className="sa-db-pill">Dedicated DB</span>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label>Database Engine</label>
-                    <select
-                      className="select"
-                      value={dbEngine}
-                      onChange={(e) => {
-                        const eng = e.target.value as ClientDatabaseConfig["dbEngine"];
-                        setDbEngine(eng);
-                        setCustomDbHost(
-                          eng.includes("PostgreSQL")
-                            ? "pg-cluster-01.appointify.internal"
-                            : "db-node-01.appointify.internal"
-                        );
-                      }}
-                    >
-                      <option value="MySQL 8.0 (Isolated Schema)">MySQL 8.0 (Isolated Schema)</option>
-                      <option value="PostgreSQL 16 (Dedicated DB)">PostgreSQL 16 (Dedicated DB)</option>
-                    </select>
-                  </div>
-
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label>Dedicated Database Name *</label>
-                    <input
-                      className="input"
-                      placeholder="appointify_db_apexcare"
-                      value={customDbName}
-                      onChange={(e) => setCustomDbName(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.6fr", gap: 12 }}>
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label>DB Cluster Host</label>
-                    <input className="input" value={customDbHost} onChange={(e) => setCustomDbHost(e.target.value)} />
-                  </div>
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label>Port</label>
-                    <input className="input" readOnly value={dbEngine.includes("PostgreSQL") ? "5432" : "3306"} />
-                  </div>
-                </div>
-
-                <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "10px 0 0" }}>
-                  Provisions 13 isolated clinical tables in a dedicated local DB namespace for this client.
-                </p>
-              </div>
-
-              <div className="modal-actions">
-                <button type="button" className="btn btn-ghost" onClick={() => setShowAddModal(false)}>
-                  Cancel
+            <footer className="sa-drawer-foot">
+              <p>Changes apply only to this clinic and do not change the shared plan.</p>
+              <div className="sa-drawer-foot-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={drawerOverrideCount === 0}
+                  onClick={() => resetClientFeatures(drawerClient)}
+                >
+                  Reset to plan
                 </button>
                 <button
-                  type="submit"
+                  type="button"
                   className="btn btn-primary"
                   style={{ background: "var(--secondary)", color: "#fff", border: "none" }}
+                  onClick={closeFeatureDrawer}
                 >
-                  Create Client &amp; Provision Separate DB
+                  Done
                 </button>
               </div>
-            </form>
-          </section>
+            </footer>
+          </aside>
+        </div>
+      )}
+
+      {/* Add Client + Provision Separate DB Modal */}
+      {showAddModal && (
+        <div className="sa-modal-backdrop" role="presentation">
+          <form
+            className="sa-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sa-add-client-title"
+            onSubmit={handleCreateClient}
+          >
+            <header className="sa-modal-head">
+              <div>
+                <h2 id="sa-add-client-title">Add new client</h2>
+                <p>Create a clinic account and give it its own database.</p>
+              </div>
+              <button type="button" className="sa-drawer-close" onClick={() => setShowAddModal(false)} aria-label="Close">
+                <IconCross size={18} />
+              </button>
+            </header>
+
+            <div className="sa-modal-body">
+              <section className="sa-form-section">
+                <div className="sa-form-section-head">
+                  <span className="sa-step">1</span>
+                  <div>
+                    <h3>Clinic and owner</h3>
+                    <p>Who the account belongs to.</p>
+                  </div>
+                </div>
+                <div className="sa-form-grid cols-2">
+                  <label className="sa-field">
+                    <span>Clinic name <b>*</b></span>
+                    <input className="sa-input" placeholder="Apex Care Hospital" value={clinicName} onChange={(e) => setClinicName(e.target.value)} required />
+                  </label>
+                  <label className="sa-field">
+                    <span>Primary doctor / owner <b>*</b></span>
+                    <input className="sa-input" placeholder="Dr. Sneha Kulkarni" value={doctorName} onChange={(e) => setDoctorName(e.target.value)} required />
+                  </label>
+                </div>
+                <div className="sa-form-grid cols-3">
+                  <label className="sa-field">
+                    <span>Specialty</span>
+                    <input className="sa-input" value={specialty} onChange={(e) => setSpecialty(e.target.value)} />
+                  </label>
+                  <label className="sa-field">
+                    <span>Phone</span>
+                    <input className="sa-input" placeholder="9876543210" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                  </label>
+                  <label className="sa-field">
+                    <span>City</span>
+                    <input className="sa-input" value={city} onChange={(e) => setCity(e.target.value)} />
+                  </label>
+                </div>
+                <div className="sa-form-grid cols-3">
+                  <label className="sa-field">
+                    <span>Clinic admin login email <b>*</b></span>
+                    <input className="sa-input" type="email" autoComplete="username" placeholder="admin@clinic.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                  </label>
+                  <label className="sa-field">
+                    <span>Subdomain <em>optional</em></span>
+                    <input className="sa-input" placeholder="apexcare" value={subdomain} onChange={(e) => handleSubdomainChange(e.target.value)} />
+                    <small>{subdomain ? `${subdomain}.appointify.in` : "A unique database name will be generated if omitted"}</small>
+                  </label>
+                  <label className="sa-field">
+                    <span>Custom domain <em>optional</em></span>
+                    <input className="sa-input" placeholder="apexcare.in" value={customDomain} onChange={(e) => setCustomDomain(e.target.value)} />
+                  </label>
+                </div>
+                <div className="sa-form-grid cols-2">
+                  <label className="sa-field">
+                    <span>Initial clinic admin password <b>*</b></span>
+                    <input className="sa-input" type="password" autoComplete="new-password" minLength={8} placeholder="At least 8 characters" value={clinicAdminPassword} onChange={(e) => setClinicAdminPassword(e.target.value)} required />
+                    <small>Hashed and saved only in this clinic's database.</small>
+                  </label>
+                </div>
+              </section>
+
+              <section className="sa-form-section">
+                <div className="sa-form-section-head">
+                  <span className="sa-step">2</span>
+                  <div>
+                    <h3>Plan and status</h3>
+                    <p>Decides which features the clinic can use.</p>
+                  </div>
+                </div>
+                <div className="sa-form-grid cols-plan">
+                  <label className="sa-field">
+                    <span>Assigned plan</span>
+                    <select className="sa-input" value={selectedPlanId} onChange={(e) => setSelectedPlanId(e.target.value)}>
+                      {plans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} plan: {p.features.length} features, {p.limits.doctors}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="sa-field">
+                    <span>Account status</span>
+                    <select className="sa-input" value={status} onChange={(e) => setStatus(e.target.value as ClientTenant["status"])}>
+                      <option value="Active">Active</option>
+                      <option value="Trial">Trial (14 days)</option>
+                      <option value="Pending">Pending approval</option>
+                    </select>
+                  </label>
+                </div>
+              </section>
+
+              <section className="sa-form-section sa-form-section-db">
+                <div className="sa-form-section-head">
+                  <span className="sa-step">3</span>
+                  <div>
+                    <h3>Separate database</h3>
+                    <p>Provisions 13 clinical tables in a dedicated namespace.</p>
+                  </div>
+                  <span className="sa-db-pill">Dedicated DB</span>
+                </div>
+                <div className="sa-form-grid cols-2">
+                  <label className="sa-field">
+                    <span>Database engine</span>
+                    <input className="sa-input" value={dbEngine} readOnly />
+                  </label>
+                  <label className="sa-field">
+                    <span>Database name <em>optional</em></span>
+                    <input className="sa-input" placeholder={subdomain ? `appointify_db_${subdomain}` : "Generated for this client"} value={customDbName} onChange={(e) => setCustomDbName(e.target.value)} />
+                  </label>
+                  <label className="sa-field">
+                    <span>Database username <b>*</b></span>
+                    <input className="sa-input" placeholder={subdomain ? `tenant_${subdomain}` : "MySQL username"} value={customDbUsername} onChange={(e) => setCustomDbUsername(e.target.value)} required />
+                  </label>
+                  <label className="sa-field sa-field-wide">
+                    <span>Database password <b>*</b></span>
+                    <input
+                      className="sa-input"
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="Enter the client database password"
+                      value={customDbPassword}
+                      onChange={(e) => setCustomDbPassword(e.target.value)}
+                      required
+                    />
+                    <small>Encrypted before it is stored in the platform database.</small>
+                  </label>
+                </div>
+                <div className="sa-form-grid cols-host">
+                  <label className="sa-field">
+                    <span>Database host <b>*</b></span>
+                    <input className="sa-input" placeholder="db.example.com" value={customDbHost} onChange={(e) => setCustomDbHost(e.target.value)} required />
+                  </label>
+                  <label className="sa-field">
+                    <span>Port</span>
+                    <input className="sa-input" readOnly value={dbEngine.includes("PostgreSQL") ? "5432" : "3306"} />
+                  </label>
+                </div>
+              </section>
+            </div>
+
+            <footer className="sa-modal-foot">
+              <button type="button" className="btn btn-ghost" onClick={() => setShowAddModal(false)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ background: "var(--secondary)", color: "#fff", border: "none" }}
+                disabled={creatingClient}
+              >
+                {creatingClient ? "Creating clinic and admin…" : "Create client and admin"}
+              </button>
+            </footer>
+          </form>
         </div>
       )}
 
@@ -642,7 +836,7 @@ export default function ClientsManagerTab({
                   <div><strong>Engine:</strong> {inspectDbClient.database.dbEngine}</div>
                   <div><strong>Host:</strong> {inspectDbClient.database.dbHost}:{inspectDbClient.database.dbPort}</div>
                   <div><strong>DB User:</strong> {inspectDbClient.database.dbUsername}</div>
-                  <div><strong>Secret:</strong> {inspectDbClient.database.dbPasswordMasked}</div>
+                  <div><strong>Database password:</strong> {inspectDbClient.database.dbPasswordMasked}</div>
                   <div><strong>Local Namespace:</strong> <code>{inspectDbClient.database.localDataNamespace}</code></div>
                   <div><strong>Provisioned:</strong> {inspectDbClient.database.provisionedAt}</div>
                 </div>
