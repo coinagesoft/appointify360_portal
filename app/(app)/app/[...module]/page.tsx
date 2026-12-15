@@ -78,6 +78,7 @@ function ModuleContent() {
             doctors={data.doctors}
             medicines={data.medicines}
             currentUserName={data.user?.name || ""}
+            currentUserDoctorSlug={data.user?.doctorSlug}
             onCreatePatient={data.createPatient}
             onUpdatePatient={data.updatePatient}
             onSavePrescription={data.savePrescription}

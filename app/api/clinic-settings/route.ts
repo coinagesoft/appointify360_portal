@@ -54,7 +54,7 @@ function settingsFromInput(value: unknown): ClinicSettingsData | null {
 export async function GET(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
-    if (!hasClinicRole(session.role, ["admin", "doctor"])) return denied();
+    if (!hasClinicRole(session.role, ["admin", "doctor", "receptionist"])) return denied();
     if (session.role === "doctor" && !session.doctorSlug) {
       return Response.json({ error: "This doctor account is not linked to a doctor profile." }, { status: 403 });
     }

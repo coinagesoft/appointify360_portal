@@ -291,7 +291,21 @@ export default function SuperAdminPage() {
             >
               <span>Open Clinic Portal →</span>
             </Link>
-            <button type="button" className="btn-portal-view" onClick={handleLogout}>Sign out</button>
+           <button
+  type="button"
+  className="btn-portal-view"
+  onClick={handleLogout}
+  style={{
+    background: "rgba(255, 255, 255, 0.08)",
+    border: "1px solid rgba(255, 255, 255, 0.35)",
+    color: "#FFFFFF",
+    font: "inherit",
+    fontWeight: 700,
+    cursor: "pointer",
+  }}
+>
+  Sign out
+</button>
           </div>
         </div>
       </header>

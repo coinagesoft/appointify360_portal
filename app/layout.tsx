@@ -4,9 +4,6 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Appointify",
   description: "Clinic management plans and portal",
-  icons: {
-    icon: "/logoAppointify.png",
-  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

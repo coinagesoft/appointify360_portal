@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
-    if (!hasClinicRole(session.role, ["admin", "doctor"])) {
+    if (!hasClinicRole(session.role, ["admin", "doctor", "receptionist"])) {
       return denied("You do not have permission to view availability.");
     }
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();

@@ -71,6 +71,7 @@ interface AdminAppointmentsTabProps {
   doctors: { name: string; slug: string }[];
   medicines: MedicineInventoryItem[];
   currentUserName: string;
+  currentUserDoctorSlug?: string | null;
   onCreatePatient: (patient: PatientRecord) => Promise<PatientRecord | null>;
   onUpdatePatient: (updated: PatientRecord) => Promise<boolean>;
   onSavePrescription: (prescription: PrescriptionRecord) => Promise<boolean>;
@@ -86,6 +87,7 @@ export default function AdminAppointmentsTab({
   doctors,
   medicines,
   currentUserName,
+  currentUserDoctorSlug,
   onCreatePatient,
   onUpdatePatient,
   onSavePrescription,
@@ -703,6 +705,11 @@ export default function AdminAppointmentsTab({
         <AdminBookAppointmentModal
           initialDate={bookingDate}
           doctors={doctors}
+          appointments={appointments}
+          fallbackDoctor={{
+            name: appointments.find((appointment) => appointment.doctorName && appointment.doctorName !== "Unassigned")?.doctorName || currentUserName || "Clinic Doctor",
+            slug: appointments.find((appointment) => appointment.doctorSlug)?.doctorSlug || currentUserDoctorSlug || "",
+          }}
           onClose={() => setShowBookModal(false)}
           onBook={async (newAppt) => {
             const saved = await onAddAppointment(newAppt);

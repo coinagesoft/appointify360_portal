@@ -89,6 +89,11 @@ export default function OverviewPage() {
         <AdminBookAppointmentModal
           initialDate={new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date())}
           doctors={data.doctors}
+          appointments={data.appointments}
+          fallbackDoctor={{
+            name: data.appointments.find((appointment) => appointment.doctorName && appointment.doctorName !== "Unassigned")?.doctorName || data.user?.name || "Clinic Doctor",
+            slug: data.appointments.find((appointment) => appointment.doctorSlug)?.doctorSlug || data.user?.doctorSlug || "",
+          }}
           onClose={() => setShowWalkInModal(false)}
           onBook={handleAddAppointment}
         />
