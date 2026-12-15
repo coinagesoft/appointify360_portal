@@ -20,6 +20,7 @@ export default async function AppLayout({
     <AdminAppShell
       clinicName={getClinicName(session.clinic)}
       userName={session.name}
+      userRole={session.role}
     >
       {children}
     </AdminAppShell>

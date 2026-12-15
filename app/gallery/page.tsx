@@ -3,7 +3,7 @@ import Link from "next/link";
 export default function GalleryPage() {
   return (
     <div className="gallery-page">
-      <header className="gallery-header"><div className="container"><Link href="/" className="brand"><span className="brand-mark">+</span>Appointify</Link><span>Design system gallery</span></div></header>
+      <header className="gallery-header"><div className="container"><Link href="/" className="brand"><span className="brand-mark"><img src="/logoAppointify.png" alt="Appointify" /></span>Appointify</Link><span>Design system gallery</span></div></header>
       <main className="container gallery-content">
         <section><div className="gallery-title"><span>Foundation</span><h1>Design system</h1></div><div className="gallery-grid">
           <article className="gallery-card"><h2>Buttons</h2><div className="gallery-stack"><button className="btn btn-primary">Primary</button><button className="btn btn-cta">Call to action</button><button className="btn btn-ghost">Ghost</button></div></article>

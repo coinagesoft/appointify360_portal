@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Appointment } from "./types";
 import { useEntitlements } from "@/lib/entitlements-context";
-import { IconCross, IconVideo, IconBuilding } from "./AdminIcons";
+import { IconCross, IconVideo, IconBuilding, IconCalendar, IconCheck } from "./AdminIcons";
 
 interface AdminBookAppointmentModalProps {
   initialDate?: string;
@@ -18,13 +18,14 @@ export default function AdminBookAppointmentModal({
   onClose,
   onBook,
 }: AdminBookAppointmentModalProps) {
-  const { canAccess } = useEntitlements();
+  const { hasFeature } = useEntitlements();
 
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
   const [patientEmail, setPatientEmail] = useState("");
   const [patientAge, setPatientAge] = useState("");
   const [patientGender, setPatientGender] = useState<"Male" | "Female" | "Other" | "Not recorded">("Not recorded");
+  const [reason, setReason] = useState("");
   const [doctorSlug, setDoctorSlug] = useState(doctors[0]?.slug || "");
   const [visitType, setVisitType] = useState<"First Visit" | "Follow-up">("First Visit");
   const [consultationMode, setConsultationMode] = useState<"In-Clinic (Offline)" | "Online Video (Google Meet)">("In-Clinic (Offline)");
@@ -40,11 +41,13 @@ export default function AdminBookAppointmentModal({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!patientName.trim() || !patientPhone.trim() || !patientEmail.trim() || !fee.trim() || !selectedDoctor) {
-      alert("Please provide patient name, phone, email, fee, and an attending doctor.");
+    if (!patientName.trim() || !patientPhone.trim() || !patientEmail.trim() || !reason.trim() || !selectedDoctor || (hasFeature("payments_billing") && !fee.trim())) {
+      alert(hasFeature("payments_billing")
+          ? "Please provide patient name, phone, email, health concern, fee, and an attending doctor."
+        : "Please provide patient name, phone, email, health concern, and an attending doctor.");
       return;
     }
-    if (consultationMode.includes("Online") && !meetLink.trim()) {
+    if (hasFeature("online_consultation") && consultationMode.includes("Online") && !meetLink.trim()) {
       alert("Enter the scheduled Google Meet link before confirming an online appointment.");
       return;
     }
@@ -61,12 +64,13 @@ export default function AdminBookAppointmentModal({
       doctorName: selectedDoctor.name,
       doctorSlug: selectedDoctor.slug,
       visitType,
-      consultationMode,
-      meetLink: consultationMode.includes("Online") ? meetLink.trim() : undefined,
+      reason: reason.trim(),
+      consultationMode: hasFeature("online_consultation") ? consultationMode : "In-Clinic (Offline)",
+      meetLink: hasFeature("online_consultation") && consultationMode.includes("Online") ? meetLink.trim() : undefined,
       status: "confirmed",
-      paymentStatus,
-      paymentMethod: paymentStatus === "pending" ? "Pending" : paymentMethod,
-      fee: Number(fee),
+      paymentStatus: hasFeature("payments_billing") ? paymentStatus : "pending",
+      paymentMethod: !hasFeature("payments_billing") || paymentStatus === "pending" ? "Pending" : paymentMethod,
+      fee: hasFeature("payments_billing") ? Number(fee) : 0,
       notes: notes.trim() || undefined,
     };
 
@@ -76,36 +80,71 @@ export default function AdminBookAppointmentModal({
   return (
     <div className="modal-backdrop" role="presentation" style={{ zIndex: 110 }}>
       <section
-        className="modal-card"
+        className="modal-card admin-booking-panel"
         role="dialog"
         aria-modal="true"
         aria-label="Book new appointment"
         style={{ maxWidth: "620px", width: "95%" }}
       >
-        <div className="modal-heading">
-          <div>
-            <span style={{ fontSize: "11.5px", fontWeight: 800, color: "var(--cta)", textTransform: "uppercase" }}>
-              Admin Desk
-            </span>
-            <h2 style={{ margin: "2px 0 0", fontSize: "20px" }}>Book Walk-In / Direct Appointment</h2>
+        <header className="admin-booking-header">
+          <span className="admin-booking-icon"><IconCalendar size={23} /></span>
+          <div className="admin-booking-heading">
+            <h2>Schedule New Appointment</h2>
+            <p>Book an in-clinic visit or online consultation for a patient.</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--muted)" }}
-          >
+          <button type="button" className="admin-booking-close" onClick={onClose} aria-label="Close appointment form">
             <IconCross size={18} />
           </button>
-        </div>
+        </header>
 
-        <form onSubmit={handleSubmit} style={{ padding: "20px 24px" }}>
-          {/* Patient Details */}
-          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1.2fr", gap: "14px", marginBottom: "14px" }}>
+        <form onSubmit={handleSubmit} className="admin-booking-form">
+          <div className="admin-booking-content">
+            <section className="admin-booking-section">
+              <h3 className="admin-booking-section-title">Select consultation mode</h3>
+              <div className={`admin-booking-mode-grid ${hasFeature("online_consultation") ? "has-online" : ""}`}>
+                <label className={`admin-booking-mode ${consultationMode.includes("In-Clinic") ? "selected" : ""}`}>
+                  <input
+                    className="admin-booking-mode-radio"
+                    type="radio"
+                    name="consultationMode"
+                    checked={consultationMode.includes("In-Clinic")}
+                    onChange={() => setConsultationMode("In-Clinic (Offline)")}
+                  />
+                  <span className="admin-booking-mode-icon"><IconBuilding size={21} /></span>
+                  <span className="admin-booking-mode-copy">
+                    <strong>In-Clinic / Offline</strong>
+                    <small>Walk-in visit at the clinic</small>
+                    {consultationMode.includes("In-Clinic") && <em><IconCheck size={12} /> Selected</em>}
+                  </span>
+                </label>
+                {hasFeature("online_consultation") && (
+                  <label className={`admin-booking-mode ${consultationMode.includes("Online") ? "selected" : ""}`}>
+                    <input
+                      className="admin-booking-mode-radio"
+                      type="radio"
+                      name="consultationMode"
+                      checked={consultationMode.includes("Online")}
+                      onChange={() => setConsultationMode("Online Video (Google Meet)")}
+                    />
+                    <span className="admin-booking-mode-icon"><IconVideo size={21} /></span>
+                    <span className="admin-booking-mode-copy">
+                      <strong>Online Video</strong>
+                      <small>Google Meet consultation</small>
+                      {consultationMode.includes("Online") && <em><IconCheck size={12} /> Selected</em>}
+                    </span>
+                  </label>
+                )}
+              </div>
+            </section>
+
+            <section className="admin-booking-section">
+              <h3 className="admin-booking-section-title">Patient details</h3>
+              <div className="admin-booking-field-grid">
             <div className="field">
               <label>Patient Full Name *</label>
               <input
                 className="input"
-                placeholder="Enter patient name"
+                placeholder="e.g. Rahul Sharma"
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
                 required
@@ -116,7 +155,7 @@ export default function AdminBookAppointmentModal({
               <input
                 className="input"
                 type="tel"
-                placeholder="Enter phone number"
+                placeholder="10-digit mobile number"
                 value={patientPhone}
                 onChange={(e) => setPatientPhone(e.target.value)}
                 required
@@ -127,63 +166,31 @@ export default function AdminBookAppointmentModal({
               <input
                 className="input"
                 type="email"
-                placeholder="Enter patient email"
+                placeholder="patient@example.com"
                 value={patientEmail}
                 onChange={(e) => setPatientEmail(e.target.value)}
                 required
               />
             </div>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px", marginBottom: "14px" }}>
             <div className="field">
               <label>Age</label>
               <input
                 className="input"
                 type="number"
                 min="0"
-                placeholder="Not recorded"
+                placeholder="e.g. 30"
                 value={patientAge}
                 onChange={(e) => setPatientAge(e.target.value)}
               />
             </div>
-            <div className="field">
-              <label>Gender</label>
-              <select
-                className="select"
-                value={patientGender}
-                onChange={(e) => setPatientGender(e.target.value as "Male" | "Female" | "Other" | "Not recorded")}
-              >
-                <option value="Not recorded">Not recorded</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Visit Type</label>
-              <select
-                className="select"
-                value={visitType}
-                onChange={(e) => setVisitType(e.target.value as "First Visit" | "Follow-up")}
-              >
-                <option value="First Visit">First Visit</option>
-                <option value="Follow-up">Follow-up</option>
-              </select>
-            </div>
-          </div>
+              </div>
+            </section>
 
-          {/* Doctor Selection (Enabled according to plan) */}
-          <div className="field" style={{ marginBottom: "14px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <label>Attending Doctor</label>
-              {!canAccess("multiDoctor") && (
-                <span style={{ fontSize: "11px", color: "var(--cta)", fontWeight: 700 }}>
-                  Solo Plan: Primary Doctor
-                </span>
-              )}
-            </div>
-            {canAccess("multiDoctor") && doctors.length > 1 ? (
+            <section className="admin-booking-section">
+              <h3 className="admin-booking-section-title">Appointment details</h3>
+              <div className="field">
+                <label>Attending Doctor *</label>
+            {hasFeature("multi_doctor") && doctors.length > 1 ? (
               <select
                 className="select"
                 value={doctorSlug}
@@ -199,7 +206,7 @@ export default function AdminBookAppointmentModal({
               <div
                 style={{
                   padding: "10px 14px",
-                  borderRadius: "10px",
+                  borderRadius: "8px",
                   background: "#F8F9FF",
                   border: "1px solid #D8DCFA",
                   fontSize: "13.5px",
@@ -210,71 +217,22 @@ export default function AdminBookAppointmentModal({
                 {selectedDoctor ? `🩺 ${selectedDoctor.name}` : "No active doctor is configured."}
               </div>
             )}
-          </div>
+              </div>
+              <div className="admin-booking-field-grid">
+                <div className="field">
+                  <label>Health concern *</label>
+                  <input className="input" placeholder="e.g. General consultation" value={reason} onChange={(e) => setReason(e.target.value)} required />
+                </div>
+                <div className="field">
+                  <label>Visit type</label>
+                  <select className="select" value={visitType} onChange={(e) => setVisitType(e.target.value as "First Visit" | "Follow-up")}>
+                    <option value="First Visit">First Visit</option>
+                    <option value="Follow-up">Follow-up</option>
+                  </select>
+                </div>
+              </div>
 
-          {/* Consultation Mode: In-Clinic vs Online Video (Google Meet) */}
-          <div className="field" style={{ marginBottom: "14px" }}>
-            <label>Consultation Mode</label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "10px 14px",
-                  borderRadius: "10px",
-                  border: `1.5px solid ${consultationMode.includes("In-Clinic") ? "var(--primary)" : "#E2E5F8"}`,
-                  background: consultationMode.includes("In-Clinic") ? "#EEF0FF" : "#ffffff",
-                  cursor: "pointer",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                }}
-              >
-                <input
-                  type="radio"
-                  name="consultationMode"
-                  checked={consultationMode.includes("In-Clinic")}
-                  onChange={() => setConsultationMode("In-Clinic (Offline)")}
-                />
-                <IconBuilding size={16} />
-                <span>In-Clinic Visit</span>
-              </label>
-
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "10px 14px",
-                  borderRadius: "10px",
-                  border: `1.5px solid ${consultationMode.includes("Online") ? "var(--primary)" : "#E2E5F8"}`,
-                  background: consultationMode.includes("Online") ? "#EEF0FF" : "#ffffff",
-                  cursor: canAccess("onlineConsultation") ? "pointer" : "not-allowed",
-                  opacity: canAccess("onlineConsultation") ? 1 : 0.6,
-                  fontSize: "13px",
-                  fontWeight: 600,
-                }}
-                title={!canAccess("onlineConsultation") ? "Available in Full Plan" : ""}
-              >
-                <input
-                  type="radio"
-                  name="consultationMode"
-                  disabled={!canAccess("onlineConsultation")}
-                  checked={consultationMode.includes("Online")}
-                  onChange={() => setConsultationMode("Online Video (Google Meet)")}
-                />
-                <IconVideo size={16} />
-                <span>Google Meet</span>
-                {!canAccess("onlineConsultation") && (
-                  <span style={{ fontSize: "10px", background: "var(--cta)", color: "#fff", padding: "1px 5px", borderRadius: "6px" }}>
-                    FULL
-                  </span>
-                )}
-              </label>
-            </div>
-          </div>
-
-          {consultationMode.includes("Online") && (
+          {hasFeature("online_consultation") && consultationMode.includes("Online") && (
             <div className="field" style={{ marginBottom: "14px" }}>
               <label>Scheduled Google Meet Link *</label>
               <input
@@ -288,10 +246,9 @@ export default function AdminBookAppointmentModal({
             </div>
           )}
 
-          {/* Date & Time Slot */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", marginBottom: "14px" }}>
+              <div className="admin-booking-field-grid">
             <div className="field">
-              <label>Appointment Date</label>
+              <label>Appointment date *</label>
               <input
                 className="input"
                 type="date"
@@ -301,7 +258,7 @@ export default function AdminBookAppointmentModal({
               />
             </div>
             <div className="field">
-              <label>Time Slot</label>
+              <label>Time slot *</label>
               <input
                 className="input"
                 type="time"
@@ -310,80 +267,78 @@ export default function AdminBookAppointmentModal({
                 required
               />
             </div>
-          </div>
+              </div>
+            </section>
 
           {/* Payment & Billing */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "14px", marginBottom: "16px" }}>
-            <div className="field">
-              <label>Payment Method</label>
-              <select
-                className="select"
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as "Cash" | "UPI" | "Card" | "Pending")}
-              >
-                <option value="Pending">Not recorded</option>
-                <option value="Cash">Cash at Clinic</option>
-                <option value="UPI">UPI / QR Code</option>
-                <option value="Card">Debit / Credit Card</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Payment Status</label>
-              <select
-                className="select"
-                value={paymentStatus}
-                onChange={(e) => {
-                  const status = e.target.value as "paid" | "pending";
-                  setPaymentStatus(status);
-                  if (status === "pending") setPaymentMethod("Pending");
-                  else if (paymentMethod === "Pending") setPaymentMethod("Cash");
-                }}
-              >
-                <option value="pending">Pending Settlement</option>
-                <option value="paid">Paid & Settled (₹{fee || "0"})</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Consultation Fee (₹) *</label>
-              <input
-                className="input"
-                type="number"
-                min="0"
-                step="0.01"
-                value={fee}
-                onChange={(e) => setFee(e.target.value)}
-                required
-              />
-            </div>
-          </div>
+          {hasFeature("payments_billing") && (
+            <section className="admin-booking-section admin-booking-payment">
+              <h3 className="admin-booking-section-title">Payment &amp; billing</h3>
+              <div className="admin-booking-field-grid three-columns">
+              <div className="field">
+                <label>Payment Method</label>
+                <select
+                  className="select"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as "Cash" | "UPI" | "Card" | "Pending")}
+                >
+                  <option value="Pending">Not recorded</option>
+                  <option value="Cash">Cash at Clinic</option>
+                  <option value="UPI">UPI / QR Code</option>
+                  <option value="Card">Debit / Credit Card</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Payment Status</label>
+                <select
+                  className="select"
+                  value={paymentStatus}
+                  onChange={(e) => {
+                    const status = e.target.value as "paid" | "pending";
+                    setPaymentStatus(status);
+                    if (status === "pending") setPaymentMethod("Pending");
+                    else if (paymentMethod === "Pending") setPaymentMethod("Cash");
+                  }}
+                >
+                  <option value="pending">Pending Settlement</option>
+                  <option value="paid">Paid & Settled (₹{fee || "0"})</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Consultation Fee (₹) *</label>
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={fee}
+                  onChange={(e) => setFee(e.target.value)}
+                  required
+                />
+              </div>
+              </div>
+            </section>
+          )}
 
-          {/* Chief Complaint / Notes */}
-          <div className="field" style={{ marginBottom: "20px" }}>
-            <label>Chief Complaint / Symptoms</label>
+            <div className="field">
+            <label>Front desk notes / clinical remarks (optional)</label>
             <textarea
               className="input"
               rows={2}
               style={{ height: "auto", padding: "10px" }}
-              placeholder="Reason for visit or clinical symptoms..."
+              placeholder="Add any notes for the care team"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
+            </div>
           </div>
 
-          {/* Actions */}
-          <div className="modal-actions" style={{ justifyContent: "flex-end", gap: "10px" }}>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Cancel
+          <footer className="admin-booking-footer">
+            <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn btn-primary admin-booking-submit" disabled={!selectedDoctor}>
+              <IconCheck size={17} /> Schedule &amp; Confirm
             </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              style={{ background: "var(--secondary)", color: "#fff", border: "none" }}
-              disabled={!selectedDoctor}
-            >
-              Confirm Appointment
-            </button>
-          </div>
+          </footer>
         </form>
       </section>
     </div>

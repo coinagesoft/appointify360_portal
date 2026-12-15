@@ -2,7 +2,6 @@
 
 import React from "react";
 import { useEntitlements } from "@/lib/entitlements-context";
-import { PlanName } from "@/lib/entitlements";
 
 interface UpgradeBannerProps {
   featureName: string;
@@ -11,7 +10,18 @@ interface UpgradeBannerProps {
 }
 
 export default function UpgradeBanner({ featureName, requiredPlan, description }: UpgradeBannerProps) {
-  const { setPlan } = useEntitlements();
+  const { availablePlans } = useEntitlements();
+
+  const targetPlan =
+    availablePlans.find((p) =>
+      requiredPlan === "Full"
+        ? p.features.includes("pathology_workflow") || p.features.includes("emr_vitals")
+        : p.features.includes("revenue_analytics") || p.features.includes("pharmacy_inventory")
+    ) ||
+    availablePlans.find((p) => p.name.toLowerCase() === requiredPlan.toLowerCase()) ||
+    availablePlans[availablePlans.length - 1];
+
+  const targetName = targetPlan?.name || requiredPlan;
 
   return (
     <div
@@ -26,6 +36,7 @@ export default function UpgradeBanner({ featureName, requiredPlan, description }
         gap: "16px",
         margin: "16px 0 24px",
         boxShadow: "0 4px 15px rgba(31,34,120,0.04)",
+        flexWrap: "wrap",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
@@ -46,7 +57,7 @@ export default function UpgradeBanner({ featureName, requiredPlan, description }
         </div>
         <div>
           <h4 style={{ fontSize: "16px", color: "var(--primary-dark)", margin: "0 0 3px" }}>
-            {featureName} is included in the {requiredPlan} Plan
+            {featureName} is included in the {targetName} Plan
           </h4>
           <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0 }}>
             {description}
@@ -54,23 +65,20 @@ export default function UpgradeBanner({ featureName, requiredPlan, description }
         </div>
       </div>
 
-      <button
-        type="button"
-        className="btn btn-cta btn-sm"
+      <span
         style={{
-          background: "var(--cta)",
-          color: "#ffffff",
-          borderRadius: "10px",
+          fontSize: "12.5px",
           fontWeight: 700,
+          color: "var(--primary)",
+          background: "#ffffff",
+          border: "1px solid #D8DCFA",
+          padding: "8px 14px",
+          borderRadius: "10px",
           whiteSpace: "nowrap",
-          border: "none",
-          padding: "10px 18px",
-          cursor: "pointer",
         }}
-        onClick={() => setPlan(requiredPlan)}
       >
-        Upgrade to {requiredPlan} Plan
-      </button>
+        Contact Administrator to Upgrade
+      </span>
     </div>
   );
 }

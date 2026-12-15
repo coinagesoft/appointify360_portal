@@ -4,7 +4,6 @@ import React from "react";
 import { Appointment, PatientRecord, RevenueSummary, PathologySample } from "../types";
 import { useEntitlements } from "@/lib/entitlements-context";
 import RevenueChart from "../RevenueChart";
-import UpgradeBanner from "../UpgradeBanner";
 import {
   IconWallet,
   IconCalendar,
@@ -31,7 +30,7 @@ export default function AdminOverviewTab({
   availabilityOverrideCount,
   onNavigateTab,
 }: AdminOverviewTabProps) {
-  const { canAccess } = useEntitlements();
+  const { hasFeature } = useEntitlements();
 
   const overduePathology = pathologySamples.filter((s) => s.isOverdue);
   const confirmedCount = appointments.filter((a) => a.status === "confirmed").length;
@@ -48,7 +47,7 @@ export default function AdminOverviewTab({
     <div className="tab-pane-fade">
       {/* 4 Top KPI Metric Cards */}
       <div className="admin-kpi-grid">
-        <div className="kpi-card">
+        {hasFeature("payments_billing") && <div className="kpi-card">
           <div className="kpi-icon-box">
             <IconWallet size={22} />
           </div>
@@ -57,9 +56,9 @@ export default function AdminOverviewTab({
             <strong className="kpi-value">₹{revenueSummary.totalRevenue.toLocaleString("en-IN")}</strong>
             <span className="kpi-meta">Paid consultations: {confirmedCount + completedCount}</span>
           </div>
-        </div>
+        </div>}
 
-        <div className="kpi-card">
+        {hasFeature("appointments_queue") && <div className="kpi-card">
           <div className="kpi-icon-box">
             <IconCalendar size={22} />
           </div>
@@ -68,9 +67,9 @@ export default function AdminOverviewTab({
             <strong className="kpi-value">{appointments.length}</strong>
             <span className="kpi-meta">{confirmedCount} confirmed &bull; {completedCount} completed</span>
           </div>
-        </div>
+        </div>}
 
-        <div className="kpi-card">
+        {hasFeature("patients_directory") && <div className="kpi-card">
           <div className="kpi-icon-box">
             <IconUsers size={22} />
           </div>
@@ -79,9 +78,9 @@ export default function AdminOverviewTab({
             <strong className="kpi-value">{patients.length}</strong>
             <span className="kpi-meta">Unique contact profiles</span>
           </div>
-        </div>
+        </div>}
 
-        <div className="kpi-card">
+        {hasFeature("payments_billing") && <div className="kpi-card">
           <div className="kpi-icon-box">
             <IconClock size={22} />
           </div>
@@ -90,11 +89,11 @@ export default function AdminOverviewTab({
             <strong className="kpi-value">₹{revenueSummary.pendingReceivables.toLocaleString("en-IN")}</strong>
             <span className="kpi-meta">Awaiting payment settlement</span>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* Pathology & Biopsy Turnaround Summary Card */}
-      {overduePathology.length > 0 && (
+      {hasFeature("pathology_workflow") && overduePathology.length > 0 && (
         <div
           style={{
             margin: "16px 0 24px",
@@ -162,24 +161,18 @@ export default function AdminOverviewTab({
       )}
 
       {/* Interactive SVG Revenue Trends Chart (Multi & Full Plans) */}
-      {canAccess("revenueAnalytics") ? (
+      {hasFeature("revenue_analytics") && (
         <RevenueChart
           dailyData={revenueSummary.daily}
           monthlyData={revenueSummary.monthly}
           yearlyData={revenueSummary.yearly}
-        />
-      ) : (
-        <UpgradeBanner
-          featureName="Revenue Analytics & Financial Charts"
-          requiredPlan="Multi"
-          description="Visual daily, monthly, and annual revenue bar charts, payment method distribution, and reason breakdown are unlocked in Multi and Full plans."
         />
       )}
 
       {/* Two Side Breakdown Widgets */}
       <div className="overview-widgets-grid" style={{ marginBottom: 26 }}>
         {/* Consultation Reasons Breakdown */}
-        <div className="admin-widget-card">
+        {hasFeature("appointments_queue") && <div className="admin-widget-card">
           <h3 className="widget-title">Consultations by Health Concern</h3>
           <p className="widget-subtitle">Primary concerns treated at the clinic</p>
 
@@ -210,10 +203,11 @@ export default function AdminOverviewTab({
               })
             )}
           </div>
-        </div>
+        </div>}
 
         {/* Payment Methods & Clinic Status Breakdown */}
-        <div className="admin-widget-card">
+        {(hasFeature("payments_billing") || hasFeature("availability_leave") || hasFeature("appointments_queue")) && <div className="admin-widget-card">
+          {hasFeature("payments_billing") && <>
           <h3 className="widget-title">Payment Methods &amp; Status</h3>
           <p className="widget-subtitle">Breakdown of patient transactions</p>
 
@@ -233,21 +227,23 @@ export default function AdminOverviewTab({
             </div>
           )}
 
+          </>}
+
           <div className="clinic-status-box">
             <h4>Doctor Schedule Highlights:</h4>
             <ul>
-              <li>
+              {hasFeature("availability_leave") && <li>
                 <strong>Active Leave Overrides:</strong> {availabilityOverrideCount} dates configured
-              </li>
-              <li>
+              </li>}
+              {hasFeature("appointments_queue") && <li>
                 <strong>Cancellation Rate:</strong> {cancellationRate}%
-              </li>
+              </li>}
               <li>
                 <strong>Average Consultation Fee:</strong> ₹{avgFee}
               </li>
             </ul>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* Today's Appointments Queue Table */}

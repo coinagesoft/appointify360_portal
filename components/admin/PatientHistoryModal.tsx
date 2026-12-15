@@ -10,7 +10,6 @@ import {
   VisitNote,
 } from "./types";
 import { useEntitlements } from "@/lib/entitlements-context";
-import UpgradeBanner from "./UpgradeBanner";
 import {
   IconCross,
   IconPlus,
@@ -140,7 +139,7 @@ export default function PatientHistoryModal({
   onUpdatePatient,
   onPrescribe,
 }: PatientHistoryModalProps) {
-  const { canAccess, doctorName } = useEntitlements();
+  const { hasFeature, doctorName } = useEntitlements();
   const [activeTab, setActiveTab] = useState<"vitals" | "history" | "notes" | "visits" | "pathology">("vitals");
   const [editingHistory, setEditingHistory] = useState(false);
   const [historyDraft, setHistoryDraft] = useState<MedicalHistoryDraft>(() =>
@@ -163,6 +162,7 @@ export default function PatientHistoryModal({
   // Visit Note entry form state
   const [showAddNote, setShowAddNote] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteAppointmentId, setNoteAppointmentId] = useState("");
   const [noteTemplate, setNoteTemplate] = useState<keyof typeof NOTE_TEMPLATES>("General consultation");
   const [noteStatus, setNoteStatus] = useState<"draft" | "final">("final");
   const [amendmentReason, setAmendmentReason] = useState("");
@@ -196,10 +196,26 @@ export default function PatientHistoryModal({
   const tabs: { id: typeof activeTab; label: string; count: number | null }[] = [
     { id: "vitals", label: "Vitals & Biometrics", count: patient.vitalsHistory.length },
     { id: "history", label: "Medical History", count: null },
-    { id: "notes", label: "Clinical Visit Notes", count: patient.visitNotes.length },
+    { id: "notes", label: "Doctor Notes", count: patient.visitNotes.length },
     { id: "visits", label: "Past Visits Timeline", count: patient.totalVisits },
     { id: "pathology", label: "Lab & Pathology", count: patientSamples.length },
   ];
+  const visibleTabs = tabs.filter((tab) => {
+    if (tab.id === "vitals") return hasFeature("emr_vitals");
+    if (tab.id === "history") return hasFeature("emr_history");
+    if (tab.id === "notes") return true;
+    if (tab.id === "pathology") return hasFeature("pathology_workflow");
+    return hasFeature("appointments_queue");
+  });
+  const selectedTab = visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : visibleTabs[0]?.id;
+
+  function notesForAppointment(appointment: Appointment) {
+    const visitDate = displayDate(appointment.date);
+    const dateIsUnique = patientAppointments.filter((item) => displayDate(item.date) === visitDate).length === 1;
+    return patient.visitNotes.filter((note) =>
+      note.appointmentId === appointment.id || (!note.appointmentId && dateIsUnique && note.date === visitDate)
+    );
+  }
 
   async function handleSaveVitals(e: React.FormEvent) {
     e.preventDefault();
@@ -324,6 +340,7 @@ export default function PatientHistoryModal({
   function resetNoteForm() {
     setShowAddNote(false);
     setEditingNoteId(null);
+    setNoteAppointmentId("");
     setNoteTemplate("General consultation");
     setNoteStatus("final");
     setAmendmentReason("");
@@ -334,14 +351,16 @@ export default function PatientHistoryModal({
     setInternalDoctorNotes("");
   }
 
-  function startNewNote() {
+  function startNewNote(appointmentId = "") {
     resetNoteForm();
+    setNoteAppointmentId(appointmentId);
     setSaveError("");
     setShowAddNote(true);
   }
 
   function editNote(note: VisitNote) {
     setEditingNoteId(note.id);
+    setNoteAppointmentId(note.appointmentId || "");
     setNoteTemplate(note.template && isNoteTemplate(note.template)
       ? note.template
       : "General consultation");
@@ -381,15 +400,17 @@ export default function PatientHistoryModal({
       setSaveError("Add a reason before amending a finalized note.");
       return;
     }
-    const date = new Intl.DateTimeFormat("en-IN", {
+    const currentDate = new Intl.DateTimeFormat("en-IN", {
       dateStyle: "medium",
       timeZone: "Asia/Kolkata",
     }).format(new Date());
+    const linkedAppointment = appointments.find((appointment) => appointment.id === noteAppointmentId);
+    const date = existing?.date || (linkedAppointment ? displayDate(linkedAppointment.date) : currentDate);
     const amendments = isAmendment && existing
       ? [
           ...(existing.amendments || []),
           {
-            date,
+            date: currentDate,
             doctorName,
             reason: amendmentReason.trim(),
             previousVersion: {
@@ -405,7 +426,8 @@ export default function PatientHistoryModal({
 
     const newNote: VisitNote = {
       id: existing?.id || `VN-${Date.now()}`,
-      date: existing?.date || date,
+      appointmentId: existing?.appointmentId || noteAppointmentId || undefined,
+      date,
       doctorName,
       chiefComplaint: chiefComplaint.trim(),
       clinicalFindings: findings.trim(),
@@ -458,12 +480,12 @@ export default function PatientHistoryModal({
     setEditingHistory(false);
   }
 
-  const isFullPlan = canAccess("emrVitals");
   const editingNote = patient.visitNotes.find((note) => note.id === editingNoteId);
   const isAmendingFinalNote = Boolean(editingNote && (editingNote.status || "final") === "final");
+  const noteAppointment = patientAppointments.find((appointment) => appointment.id === noteAppointmentId);
 
   return (
-    <div className="admin-drawer-overlay" role="presentation">
+    <div className="admin-drawer-overlay patient-history-overlay" role="presentation">
       <section
         className="admin-drawer-panel admin-drawer-panel-patient"
         role="dialog"
@@ -484,7 +506,7 @@ export default function PatientHistoryModal({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            {onPrescribe && (
+            {onPrescribe && hasFeature("prescriptions_rx") && (
               <button
                 type="button"
                 className="rx2-lh-btn"
@@ -507,19 +529,9 @@ export default function PatientHistoryModal({
           </div>
         </header>
 
-        {/* Upgrade Banner for Solo & Multi plans */}
-        {!isFullPlan && (
-          <div style={{ padding: "0 24px" }}>
-            <UpgradeBanner
-              featureName="Full EMR & Clinical Records"
-              requiredPlan="Full"
-              description="Complete Vitals tracking, Chronic Medical History, Allergy Alerts, and Clinical Visit Notes are unlocked in the Full Plan."
-            />
-          </div>
-        )}
-
         {/* Patient Profile Ribbon */}
         <div
+          className="patient-history-summary"
           style={{
             padding: "14px 24px",
             background: "#FAFBFF",
@@ -534,10 +546,10 @@ export default function PatientHistoryModal({
             <span style={{ color: "var(--muted)", display: "block" }}>Age / Gender</span>
             <strong>{patient.age} Yrs · {patient.gender}</strong>
           </div>
-          <div>
+          {hasFeature("emr_history") && <div>
             <span style={{ color: "var(--muted)", display: "block" }}>Blood Group</span>
             <strong style={{ color: "#E11D48" }}>{patient.bloodGroup || "Not recorded"}</strong>
-          </div>
+          </div>}
           <div>
             <span style={{ color: "var(--muted)", display: "block" }}>Contact Phone</span>
             <strong>{patient.phone}</strong>
@@ -546,16 +558,16 @@ export default function PatientHistoryModal({
             <span style={{ color: "var(--muted)", display: "block" }}>Total Consultations</span>
             <strong>{patient.totalVisits} Visits</strong>
           </div>
-          <div>
+          {hasFeature("payments_billing") && <div>
             <span style={{ color: "var(--muted)", display: "block" }}>Account Balance</span>
             <strong style={{ color: patient.outstandingBalance > 0 ? "var(--cta)" : "#059669" }}>
               {patient.outstandingBalance > 0 ? `₹${patient.outstandingBalance} Due` : "Cleared"}
             </strong>
-          </div>
+          </div>}
         </div>
 
         {/* Allergy Warning Banner if Allergies present */}
-        {patient.medicalHistory.allergies.length > 0 && (
+        {hasFeature("emr_history") && patient.medicalHistory.allergies.length > 0 && (
           <div
             style={{
               padding: "10px 24px",
@@ -590,6 +602,7 @@ export default function PatientHistoryModal({
 
         {/* Tab Navigation */}
         <div
+          className="patient-history-tabs"
           style={{
             display: "flex",
             gap: "4px",
@@ -600,17 +613,18 @@ export default function PatientHistoryModal({
             flexShrink: 0,
           }}
         >
-          {tabs.map((tab) => (
+          {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
+              className={`patient-history-tab ${selectedTab === tab.id ? "active" : ""}`}
               style={{
                 padding: "12px 14px",
                 border: "none",
                 background: "transparent",
-                borderBottom: activeTab === tab.id ? "3px solid var(--secondary)" : "3px solid transparent",
-                color: activeTab === tab.id ? "var(--primary-dark)" : "var(--muted)",
-                fontWeight: activeTab === tab.id ? 700 : 600,
+                borderBottom: selectedTab === tab.id ? "3px solid var(--secondary)" : "3px solid transparent",
+                color: selectedTab === tab.id ? "var(--primary-dark)" : "var(--muted)",
+                fontWeight: selectedTab === tab.id ? 700 : 600,
                 fontSize: "13px",
                 cursor: "pointer",
                 display: "inline-flex",
@@ -626,8 +640,8 @@ export default function PatientHistoryModal({
                     fontSize: "10px",
                     padding: "1px 6px",
                     borderRadius: "10px",
-                    background: activeTab === tab.id ? "#EEF0FF" : "#F3F4FF",
-                    color: activeTab === tab.id ? "var(--primary)" : "var(--muted)",
+                    background: selectedTab === tab.id ? "#EEF0FF" : "#F3F4FF",
+                    color: selectedTab === tab.id ? "var(--primary)" : "var(--muted)",
                   }}
                 >
                   {tab.count}
@@ -641,7 +655,7 @@ export default function PatientHistoryModal({
         <div className="drawer-scroll-body">
           {saveError && <p role="alert" className="admin-alert alert-error">{saveError}</p>}
           {/* 1. VITALS */}
-          {activeTab === "vitals" && (
+          {selectedTab === "vitals" && (
             <div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
                 <div>
@@ -831,7 +845,7 @@ export default function PatientHistoryModal({
           )}
 
           {/* 2. MEDICAL HISTORY */}
-          {activeTab === "history" && (
+          {selectedTab === "history" && (
             <div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
                 <div>
@@ -930,25 +944,26 @@ export default function PatientHistoryModal({
           )}
 
           {/* 3. VISIT NOTES */}
-          {activeTab === "notes" && (
+          {selectedTab === "notes" && (
             <div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
-                <h3 style={{ fontSize: "16px", color: "var(--primary-dark)", margin: 0 }}>
-                  Doctor Clinical Consultation Notes
-                </h3>
+              <div className="patient-history-notes-header">
+                <div>
+                  <h3>Clinical notes</h3>
+                  <p>Notes are attached to the visit they document.</p>
+                </div>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  style={{ background: "var(--primary)", color: "#fff", fontSize: "12.5px" }}
+                  className="patient-history-new-note"
                   onClick={() => showAddNote ? resetNoteForm() : startNewNote()}
                 >
                   <IconPlus size={14} />
-                  <span>{showAddNote ? "Cancel" : "+ New Clinical Note"}</span>
+                  <span>{showAddNote ? "Cancel" : "New note"}</span>
                 </button>
               </div>
 
               {showAddNote && (
                 <form
+                  className="patient-history-note-form"
                   onSubmit={handleSaveNote}
                   style={{
                     padding: "16px",
@@ -958,6 +973,11 @@ export default function PatientHistoryModal({
                     marginBottom: "20px",
                   }}
                 >
+                  {noteAppointment && (
+                    <div className="patient-history-note-context">
+                      Note for visit on {displayDate(noteAppointment.date)}{noteAppointment.time ? ` at ${noteAppointment.time}` : ""}
+                    </div>
+                  )}
                   <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "12px", marginBottom: "12px" }}>
                     <div className="field">
                       <label htmlFor="note-template">Clinical note template</label>
@@ -1074,9 +1094,16 @@ export default function PatientHistoryModal({
               )}
 
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                {patient.visitNotes.length === 0 && (
+                  <div className="patient-history-note-empty">
+                    <strong>No doctor notes yet</strong>
+                    <span>Add the clinical details from this patient&apos;s consultation.</span>
+                  </div>
+                )}
                 {patient.visitNotes.map((note) => (
                   <div
                     key={note.id}
+                    className="patient-history-note-card"
                     style={{
                       background: "#FAFBFF",
                       border: "1px solid #E2E5F8",
@@ -1150,30 +1177,55 @@ export default function PatientHistoryModal({
           )}
 
           {/* 4. VISITS TIMELINE */}
-          {activeTab === "visits" && (
+          {selectedTab === "visits" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               {patientAppointments.length === 0 && (
                 <p className="admin-empty-state">No appointments are recorded for this patient.</p>
               )}
-              {patientAppointments.map((appointment) => (
-                <div key={appointment.id} style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "14px 18px" }}>
+              {patientAppointments.map((appointment) => {
+                const visitNotes = notesForAppointment(appointment);
+                return (
+                <div key={appointment.id} className="patient-history-visit" style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "14px 18px" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <strong>{displayDate(appointment.date)}{appointment.time ? ` · ${appointment.time}` : ""}</strong>
-                    <span className="status-badge">{appointment.status}</span>
+                    <span className={`status-badge patient-history-visit-status ${appointment.status}`}>{appointment.status}</span>
                   </div>
-                  <p style={{ fontSize: "13px", color: "var(--muted)", margin: "4px 0 0" }}>
+                  <p className="patient-history-visit-meta" style={{ fontSize: "13px", color: "var(--muted)", margin: "4px 0 0" }}>
                     {appointment.visitType} with {appointment.doctorName || "Doctor not recorded"} · {appointment.consultationMode}
                     {" · Fee: "}{appointment.fee ? `₹${appointment.fee.toLocaleString("en-IN")}` : "Not recorded"}
-                    {" · Payment: "}{appointment.paymentStatus}
-                    {appointment.paymentMethod ? ` (${appointment.paymentMethod})` : ""}
+                    {hasFeature("payments_billing") && <>{" · Payment: "}{appointment.paymentStatus}
+                    {appointment.paymentMethod ? ` (${appointment.paymentMethod})` : ""}</>}
                   </p>
+                  <div className="patient-history-linked-notes">
+                    <div className="patient-history-linked-notes-heading">
+                      <strong>Doctor notes</strong>
+                      <span>{visitNotes.length}</span>
+                    </div>
+                    {visitNotes.map((note) => (
+                      <div key={note.id} className="patient-history-linked-note">
+                        <span>{note.chiefComplaint}</span>
+                        {note.differentialDiagnosis && <strong>{note.differentialDiagnosis}</strong>}
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="patient-history-add-note"
+                      onClick={() => {
+                        setActiveTab("notes");
+                        startNewNote(appointment.id);
+                      }}
+                    >
+                      {visitNotes.length ? "Add another note" : "Add note to this visit"}
+                    </button>
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           {/* 5. PATHOLOGY */}
-          {activeTab === "pathology" && (
+          {selectedTab === "pathology" && (
             <div>
               {patientSamples.length === 0 && (
                 <p className="admin-empty-state">No pathology samples are recorded for this patient.</p>

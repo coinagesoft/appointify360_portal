@@ -76,6 +76,7 @@ export interface MedicalHistory {
 
 export interface VisitNote {
   id: string;
+  appointmentId?: string;
   date: string;
   doctorName: string;
   chiefComplaint: string;

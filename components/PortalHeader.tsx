@@ -1,60 +1,76 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import "./PortalHeader.css";
+
+const LINKS = [
+  { href: "/", label: "Plans" },
+  { href: "/super-admin", label: "Super Admin" },
+];
 
 function LogoMark() {
   return (
-    <span className="brand-logo-icon" aria-hidden="true">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-        <path d="M12 2v20M2 12h20" stroke="var(--primary)" strokeWidth="3" strokeLinecap="round" />
-        <circle cx="12" cy="12" r="9" stroke="var(--primary)" strokeWidth="1.5" opacity=".25" />
-      </svg>
+    <span className="a360-mark" aria-hidden="true">
+      <img src="/logoAppointify.png" alt="" />
     </span>
   );
 }
 
 export default function PortalHeader() {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const close = () => setOpen(false);
 
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > 12);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     update();
     window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   return (
-    <header className={`site-header ${scrolled ? "scrolled" : ""}`}>
-      <div className="container header-inner">
-        <Link href="/" className="brand-meditro" aria-label="Appointify home" onClick={() => setOpen(false)}>
+    <header className={`a360-header ${scrolled ? "is-scrolled" : ""}`}>
+      <div className="a360-bar">
+        <Link href="/" className="a360-brand" aria-label="Appointify360 home" onClick={close}>
           <LogoMark />
-          <span className="brand-text-wrap"><strong>Appointify</strong><small>Clinic management</small></span>
+          <span className="a360-name">
+            <strong>Appointify<em>360</em></strong>
+            <small>Clinic management</small>
+          </span>
         </Link>
 
         <button
-          className="menu-toggle"
+          className="a360-toggle"
           type="button"
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
+          aria-controls="main-nav"
           onClick={() => setOpen(!open)}
         >
-          <span /><span /><span />
+          <span /><span />
         </button>
 
-        <nav id="main-nav" className={`main-nav ${open ? "open" : ""}`} aria-label="Primary navigation">
+        <nav id="main-nav" className={`a360-nav ${open ? "is-open" : ""}`} aria-label="Primary navigation">
           <ul>
-            <li><Link href="/" onClick={() => setOpen(false)}>Plans</Link></li>
-            <li><Link href="/login" onClick={() => setOpen(false)}>Login</Link></li>
+            {LINKS.map((l) => (
+              <li key={l.href}>
+                <Link href={l.href} aria-current={pathname === l.href ? "page" : undefined} onClick={close}>
+                  {l.label}
+                </Link>
+              </li>
+            ))}
           </ul>
-          <div className="header-actions-group">
-            <Link href="/register" className="btn-meditro-nav" onClick={() => setOpen(false)}>
-              <span>Request a plan</span>
-              <span className="btn-arrow-box" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
-              </span>
-            </Link>
+          <div className="a360-actions">
+            <Link href="/login" className="a360-login" onClick={close}>Log in</Link>
+            <Link href="/register" className="a360-cta" onClick={close}>Request a plan</Link>
           </div>
         </nav>
       </div>

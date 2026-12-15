@@ -1,4 +1,4 @@
-export type PlanName = "Solo" | "Multi" | "Full";
+export type PlanName = string;
 export type RoleName = "Doctor" | "Receptionist" | "Pharmacist";
 
 export interface PlanFeatures {
@@ -18,7 +18,7 @@ export interface PlanFeatures {
   emailReminders: boolean;
 }
 
-export const PLAN_ENTITLEMENTS: Record<PlanName, PlanFeatures> = {
+export const PLAN_ENTITLEMENTS: Record<string, PlanFeatures> = {
   Solo: {
     multiDoctor: false,
     maxDoctors: 1,
@@ -30,7 +30,7 @@ export const PLAN_ENTITLEMENTS: Record<PlanName, PlanFeatures> = {
     emrHistory: false,
     emrVisitNotes: false,
     pathology: false,
-    pharmacy: false, // basic catalog only
+    pharmacy: false,
     whatsappReminders: false,
     voiceReminders: false,
     emailReminders: true,
@@ -71,22 +71,25 @@ export const PLAN_ENTITLEMENTS: Record<PlanName, PlanFeatures> = {
 
 export const moduleRegistry = [
   { id: "overview", label: "Overview & Analytics", href: "/app", icon: "grid", roles: ["Doctor"] },
-  { id: "appointments", label: "Appointments & Queue", href: "/app/appointments", icon: "calendar", roles: ["Doctor", "Receptionist"] },
-  { id: "patients", label: "Patients Directory", href: "/app/patients", icon: "users", roles: ["Doctor", "Receptionist"] },
-  { id: "payments", label: "Payments & Billing", href: "/app/payments", icon: "card", roles: ["Doctor", "Receptionist"] },
-  { id: "availability", label: "Doctor Availability", href: "/app/availability", icon: "clock", roles: ["Doctor"] },
-  { id: "medicines", label: "Medicines & Inventory", href: "/app/medicines", icon: "pill", roles: ["Doctor", "Pharmacist"] },
-  { id: "pathology", label: "Pathology & Biopsy", href: "/app/pathology", icon: "lab", roles: ["Doctor", "Receptionist"], requiresPlan: "Full" as PlanName },
+  { id: "appointments", label: "Appointments & Queue", href: "/app/appointments", icon: "calendar", roles: ["Doctor", "Receptionist"], feature: "appointments_queue" },
+  { id: "patients", label: "Patients Directory", href: "/app/patients", icon: "users", roles: ["Doctor", "Receptionist"], feature: "patients_directory" },
+  { id: "payments", label: "Payments & Billing", href: "/app/payments", icon: "card", roles: ["Doctor", "Receptionist"], feature: "payments_billing" },
+  { id: "availability", label: "Doctor Availability", href: "/app/availability", icon: "clock", roles: ["Doctor"], feature: "availability_leave" },
+  { id: "medicines", label: "Medicines & Inventory", href: "/app/medicines", icon: "pill", roles: ["Doctor", "Pharmacist"], feature: "pharmacy_inventory" },
+  { id: "pathology", label: "Pathology & Biopsy", href: "/app/pathology", icon: "lab", roles: ["Doctor", "Receptionist"], feature: "pathology_workflow" },
 ] as const;
 
-export function getModulesFor(plan: PlanName, role: RoleName) {
+export const MODULE_FEATURES = Object.fromEntries(
+  moduleRegistry.filter((item) => "feature" in item).map((item) => [item.id, item.feature])
+) as Record<string, string>;
+
+export function getModulesFor(_plan: PlanName, role: RoleName) {
   return moduleRegistry.filter((item) => {
-    // Check role access
     if (!(item.roles as readonly RoleName[]).includes(role)) return false;
     return true;
   });
 }
 
 export function hasPlanFeature(plan: PlanName, feature: keyof PlanFeatures): boolean {
-  return PLAN_ENTITLEMENTS[plan][feature] === true;
+  return PLAN_ENTITLEMENTS[plan]?.[feature] === true;
 }

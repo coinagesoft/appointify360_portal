@@ -37,7 +37,7 @@ export default function VerifyEmailPage() {
 
   return (
     <div className="auth-layout">
-      <div className="container auth-topbar"><Link href="/" className="brand"><span className="brand-mark">+</span>Appointify</Link></div>
+      <div className="container auth-topbar"><Link href="/" className="brand"><span className="brand-mark"><img src="/logoAppointify.png" alt="Appointify" /></span>Appointify</Link></div>
       <main className="auth-main">
         <section className="auth-card verify-card">
           <h1>Verify your email</h1>

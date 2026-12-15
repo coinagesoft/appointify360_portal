@@ -204,26 +204,26 @@ export default function RevenueChart({
           <defs>
             {/* Standard / Past Bar Gradient */}
             <linearGradient id="barGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#565ACF" />
-              <stop offset="100%" stopColor="#8589F5" stopOpacity="0.85" />
+              <stop offset="0%" stopColor="#0066E6" />
+              <stop offset="100%" stopColor="#00B4FF" stopOpacity="0.88" />
             </linearGradient>
 
             {/* Active / Hover Bar Gradient */}
             <linearGradient id="activeBarGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#F17732" />
-              <stop offset="100%" stopColor="#FF975C" />
+              <stop offset="0%" stopColor="#0095FF" />
+              <stop offset="100%" stopColor="#38BDF8" />
             </linearGradient>
 
             {/* Today Bar Gradient */}
             <linearGradient id="todayBarGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#F17732" />
-              <stop offset="100%" stopColor="#FFA066" stopOpacity="0.9" />
+              <stop offset="0%" stopColor="#00A8FF" />
+              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.92" />
             </linearGradient>
 
             {/* Tomorrow Onwards / Future Gradient */}
             <linearGradient id="futureBarGradient" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#0EA5E9" />
-              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.85" />
+              <stop offset="100%" stopColor="#7DD3FC" stopOpacity="0.85" />
             </linearGradient>
           </defs>
 

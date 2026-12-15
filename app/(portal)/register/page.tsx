@@ -3,22 +3,52 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { PlanName, planLimits, plans } from "@/fixtures/plans";
+import {
+  DEFAULT_DYNAMIC_PLANS,
+  DynamicPlan,
+  loadSuperAdminState,
+  provisionSeparateClientDatabase,
+  saveSuperAdminClients,
+  setActiveTenantClient,
+  ClientTenant,
+} from "@/lib/super-admin-store";
 
-const initialForm = { clinic: "", doctor: "", specialty: "", phone: "", email: "", city: "", subdomain: "", domain: "" };
+const initialForm = {
+  clinic: "",
+  doctor: "",
+  specialty: "",
+  phone: "",
+  email: "",
+  city: "",
+  subdomain: "",
+  domain: "",
+};
 
 export default function RegisterPage() {
   const router = useRouter();
   const [step, setStep] = useState(1);
-  const [selectedPlan, setSelectedPlan] = useState<PlanName>("Solo");
+  const [plans, setPlans] = useState<DynamicPlan[]>(DEFAULT_DYNAMIC_PLANS);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(DEFAULT_DYNAMIC_PLANS[0].id);
   const [form, setForm] = useState(initialForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    const state = loadSuperAdminState();
+    setPlans(state.plans);
+
     const params = new URLSearchParams(window.location.search);
-    const plan = params.get("plan");
-    if (plan === "Solo" || plan === "Multi" || plan === "Full") setSelectedPlan(plan);
+    const planParam = params.get("plan");
+    if (planParam) {
+      const match = state.plans.find(
+        (p) => p.id === planParam || p.name.toLowerCase() === planParam.toLowerCase()
+      );
+      if (match) setSelectedPlanId(match.id);
+    } else if (state.plans[0]) {
+      setSelectedPlanId(state.plans[0].id);
+    }
   }, []);
+
+  const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
 
   function update(field: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -40,18 +70,50 @@ export default function RegisterPage() {
 
   function submitDetails() {
     if (!validate()) return;
-    localStorage.setItem("appointify_registration", JSON.stringify({ ...form, plan: selectedPlan }));
-    localStorage.setItem("appointify_plan", selectedPlan);
+
+    const state = loadSuperAdminState();
+    const newId = `CLT-${Math.floor(104 + Math.random() * 890)}`;
+    const provisionedDb = provisionSeparateClientDatabase(
+      newId,
+      form.subdomain,
+      "MySQL 8.0 (Isolated Schema)"
+    );
+
+    const newClient: ClientTenant = {
+      id: newId,
+      clinicName: form.clinic.trim(),
+      doctorName: form.doctor.trim(),
+      specialty: form.specialty.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      city: form.city.trim(),
+      subdomain: form.subdomain.trim().toLowerCase(),
+      customDomain: form.domain.trim() || undefined,
+      planId: selectedPlan.id,
+      status: "Pending",
+      createdAt: new Date().toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      }),
+      database: provisionedDb,
+    };
+
+    saveSuperAdminClients([newClient, ...state.clients]);
+    setActiveTenantClient(newClient, state.plans);
+    localStorage.setItem("appointify_registration", JSON.stringify({ ...form, plan: selectedPlan.name }));
+    localStorage.setItem("appointify_plan", selectedPlan.name);
+    localStorage.setItem("appointify_plan_id", selectedPlan.id);
     router.push("/register/verify");
   }
 
-  const limits = planLimits[selectedPlan];
+  const limits = selectedPlan?.limits || { doctors: "1", receptionists: "1", pharmacists: "1" };
 
   return (
     <div className="register-layout">
       <div className="register-topbar">
         <div className="container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true">+</span>Appointify</Link>
+          <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true"><img src="/logoAppointify.png" alt="Appointify" /></span>Appointify</Link>
           <Link className="link" href="/">Back to plans</Link>
         </div>
       </div>
@@ -69,8 +131,13 @@ export default function RegisterPage() {
               <p className="auth-subtitle">You can change this before submitting.</p>
               <div className="plan-options">
                 {plans.map((plan) => (
-                  <label className={`plan-option ${selectedPlan === plan.name ? "selected" : ""}`} key={plan.name}>
-                    <input type="radio" name="plan" checked={selectedPlan === plan.name} onChange={() => setSelectedPlan(plan.name)} />
+                  <label className={`plan-option ${selectedPlanId === plan.id ? "selected" : ""}`} key={plan.id}>
+                    <input
+                      type="radio"
+                      name="plan"
+                      checked={selectedPlanId === plan.id}
+                      onChange={() => setSelectedPlanId(plan.id)}
+                    />
                     {plan.name}
                   </label>
                 ))}
@@ -82,7 +149,7 @@ export default function RegisterPage() {
           ) : (
             <>
               <h1 style={{ fontSize: 28 }}>Clinic details</h1>
-              <p className="auth-subtitle">Tell us where your clinic will live on Appointify.</p>
+              <p className="auth-subtitle">Tell us where your clinic will live on Appointify. A separate database is provisioned automatically.</p>
               <div className="form-grid">
                 {([
                   ["clinic", "Clinic name", "Clinic name"],
@@ -94,9 +161,15 @@ export default function RegisterPage() {
                   ["subdomain", "Preferred subdomain", "drkolhe"],
                   ["domain", "Own domain (optional)", "clinic.com"],
                 ] as const).map(([field, label, placeholder]) => (
-                  <div className={`field ${field === "domain" ? "" : ""}`} key={field}>
+                  <div className="field" key={field}>
                     <label htmlFor={field}>{label}</label>
-                    <input id={field} className={`input ${errors[field] ? "error" : ""}`} value={form[field]} placeholder={placeholder} onChange={(event) => update(field, event.target.value)} />
+                    <input
+                      id={field}
+                      className={`input ${errors[field] ? "error" : ""}`}
+                      value={form[field]}
+                      placeholder={placeholder}
+                      onChange={(event) => update(field, event.target.value)}
+                    />
                     {errors[field] && <span className="field-error">{errors[field]}</span>}
                   </div>
                 ))}
@@ -114,7 +187,10 @@ export default function RegisterPage() {
 
         <aside className="summary-card">
           <h3>Plan summary</h3>
-          <div className="summary-plan"><strong>{selectedPlan}</strong><div style={{ color: "var(--muted)", fontSize: 12, marginTop: 3 }}>{plans.find((plan) => plan.name === selectedPlan)?.summary}</div></div>
+          <div className="summary-plan">
+            <strong>{selectedPlan?.name}</strong>
+            <div style={{ color: "var(--muted)", fontSize: 12, marginTop: 3 }}>{selectedPlan?.summary}</div>
+          </div>
           <div className="summary-limits">
             <div><span>Doctors</span><strong>{limits.doctors}</strong></div>
             <div><span>Receptionists</span><strong>{limits.receptionists}</strong></div>

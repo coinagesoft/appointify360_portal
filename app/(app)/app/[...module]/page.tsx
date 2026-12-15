@@ -1,8 +1,10 @@
 "use client";
 
-import React, { Suspense } from "react";
+import React, { Suspense, useEffect } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { getModulesFor } from "@/lib/entitlements";
+import { useEntitlements } from "@/lib/entitlements-context";
 import { RevenueSummary } from "@/components/admin/types";
 import { useClinicData, type ClinicDataScope } from "@/lib/use-clinic-data";
 
@@ -15,7 +17,13 @@ import AdminPathologyTab from "@/components/admin/tabs/AdminPathologyTab";
 
 function ModuleContent() {
   const params = useParams<{ module: string[] }>();
+  const router = useRouter();
+  const { plan, role, hasFeature, isReady } = useEntitlements();
   const moduleName = params?.module?.[0] || "";
+  const moduleVisible = getModulesFor(plan, role).some((item) =>
+    item.id === moduleName && (!("feature" in item) || hasFeature(item.feature)) &&
+    (role !== "Pharmacist" || hasFeature("pharmacist_role"))
+  );
   const scope: ClinicDataScope =
     moduleName === "appointments" ||
     moduleName === "patients" ||
@@ -26,6 +34,9 @@ function ModuleContent() {
       ? moduleName
       : "availability";
   const data = useClinicData(scope);
+  useEffect(() => {
+    if (isReady && moduleName && !moduleVisible) router.replace("/app");
+  }, [isReady, moduleName, moduleVisible, router]);
   const emptyRevenue: RevenueSummary = {
     totalRevenue: 0,
     todayRevenue: 0,
@@ -39,6 +50,8 @@ function ModuleContent() {
     yearly: [],
   };
 
+  if (!isReady) return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
+  if (!moduleVisible) return null;
   if (data.loading) {
     return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
   }

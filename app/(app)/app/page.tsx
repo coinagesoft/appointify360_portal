@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Appointment, PatientRecord, RevenueSummary, VitalsRecord } from "@/components/admin/types";
 import { useClinicData } from "@/lib/use-clinic-data";
+import { useEntitlements } from "@/lib/entitlements-context";
 import AdminOverviewTab from "@/components/admin/tabs/AdminOverviewTab";
 import AdminBookAppointmentModal from "@/components/admin/AdminBookAppointmentModal";
 import PrescriptionModal from "@/components/admin/PrescriptionModal";
@@ -11,6 +12,11 @@ import PatientHistoryModal from "@/components/admin/PatientHistoryModal";
 
 export default function OverviewPage() {
   const router = useRouter();
+  const { role, hasFeature, isReady } = useEntitlements();
+  const pharmacistUnavailable = role === "Pharmacist" && !hasFeature("pharmacist_role");
+  useEffect(() => {
+    if (isReady && pharmacistUnavailable) router.replace("/login");
+  }, [isReady, pharmacistUnavailable, router]);
   const data = useClinicData("overview");
   const emptyRevenue: RevenueSummary = {
     totalRevenue: 0,
@@ -48,6 +54,8 @@ export default function OverviewPage() {
     showToast(`Walk-in appointment added for ${newAppt.patientName}`);
   }
 
+  if (!isReady) return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
+  if (pharmacistUnavailable) return null;
   if (data.loading) {
     return <section className="dash-panel gallery-skeleton" style={{ minHeight: "400px" }} />;
   }

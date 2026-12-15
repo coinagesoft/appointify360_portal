@@ -61,7 +61,9 @@ export default function LoginPage() {
   return (
     <div className={`page ${font.className}`}>
       <Link href="/" className="brand">
-        <span className="mark">+</span>
+        <span className="mark">
+          <img src="/logoAppointify.png" alt="Appointify logo" style={{ width: 22, height: 22, objectFit: "contain", display: "block" }} />
+        </span>
         Appointify
       </Link>
 
@@ -165,14 +167,14 @@ export default function LoginPage() {
 
       <style jsx>{`
         .page {
-          --ink: #14183a;
-          --muted: #5b6085;
-          --line: #d9dcee;
-          --indigo: #4a43d6;
-          --indigo-deep: #1d2062;
-          --orange: #c2500c;
-          --orange-dark: #a84408;
-          --field: #f5f6fc;
+          --ink: #0f2548;
+          --muted: #566e8f;
+          --line: #d4e6fb;
+          --indigo: #0077ed;
+          --indigo-deep: #092456;
+          --orange: #0066e6;
+          --orange-dark: #0050b8;
+          --field: #f4f9ff;
           min-height: 100vh;
           display: flex;
           flex-direction: column;
@@ -221,13 +223,13 @@ export default function LoginPage() {
           justify-content: space-between;
           gap: 20px;
           padding: 24px 34px 22px;
-          background: #ffe9d9;
+          background: linear-gradient(135deg, #e8f5ff 0%, #dbeeff 100%);
         }
         .stub-label {
           margin: 0;
           font-size: 14px;
           font-weight: 600;
-          color: var(--orange-dark);
+          color: #0052b4;
         }
         .digit-window {
           height: 72px;
@@ -260,14 +262,14 @@ export default function LoginPage() {
           max-width: 190px;
           font-size: 14px;
           line-height: 1.4;
-          color: #7a3a10;
+          color: #16447a;
         }
 
         /* perforated tear line with side notches */
         .tear {
           position: relative;
           height: 0;
-          border-top: 2px dashed #e6b999;
+          border-top: 2px dashed #b6d8fa;
         }
         .tear::before,
         .tear::after {

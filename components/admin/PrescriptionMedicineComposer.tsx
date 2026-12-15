@@ -1,413 +1,579 @@
 "use client";
 
-import React, { useId, useRef, useState } from "react";
-import {
-  IconCheck,
-  IconCopy,
-  IconEdit,
-  IconPlus,
-  IconTrash,
-} from "./AdminIcons";
+import React, { useId, useMemo, useRef, useState } from "react";
 import { MedicineInventoryItem, PrescriptionMedicineItem } from "./types";
 
-type MedicineDraft = Omit<PrescriptionMedicineItem, "id">;
+/* ------------------------------------------------------------------
+   Change these lists to match your clinic.
+------------------------------------------------------------------- */
+const FOOD_OPTIONS = ["Any time", "After food", "Before food", "With food"];
+const DOSE_OPTIONS = ["1-0-1", "1-1-1", "1-0-0", "0-1-0", "0-0-1", "1-1-0", "0-1-1", "SOS"];
+const DURATION_OPTIONS = ["3 days", "5 days", "7 days", "10 days", "15 days", "1 month", "2 months", "3 months"];
+const POTENCY_OPTIONS = ["Q", "3X", "6X", "6C", "12C", "30C", "200C", "1M", "10M"];
 
-const EMPTY_MEDICINE: MedicineDraft = {
-  name: "",
-  potency: "",
-  quantity: "",
-  dosageSchedule: "1-0-1",
-  timing: "Any time",
-  duration: "",
-  instructions: "",
-};
+const DEFAULT_DOSE = "1-0-1";
+const DEFAULT_FOOD = "Any time";
+const DEFAULT_DURATION = "7 days";
+const DEFAULT_QUANTITY = "4 pills";
 
-const DOSAGE_PRESETS = [
-  { shortcut: "B", schedule: "1-0-1", title: "Morning and night" },
-  { shortcut: "T", schedule: "1-1-1", title: "Morning, afternoon, and night" },
-];
+/* ---------- helpers ---------- */
+
+type CatalogueEntry = { name: string; potency: string };
+
+function uid() {
+  return `med-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function optionInfo(option: MedicineInventoryItem) {
+  const record = option as unknown as Record<string, unknown>;
+  const name =
+    typeof record.name === "string" ? record.name :
+    typeof record.medicineName === "string" ? record.medicineName : "";
+  const potency = typeof record.potency === "string" ? record.potency : "";
+  return { name: name.trim(), potency: potency.trim() };
+}
+
+/** "30C, 200C" -> ["30C", "200C"] */
+function splitPotencies(text: string) {
+  return text.split(/[,/|;]+/).map((part) => part.trim()).filter(Boolean);
+}
+
+function keyOf(name: string, potency: string) {
+  return `${name.trim().toLowerCase()}|${potency.trim().toLowerCase()}`;
+}
+
+function normalize(text: string) {
+  return text.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** "Arnica 30C" -> { name: "Arnica", potency: "30C" } */
+function splitPotency(text: string) {
+  const match = text.trim().match(/^(.*\S)\s+(\d{1,3}\s?(?:C|CH|X|LM|M)|Q)$/i);
+  if (!match) return { name: text.trim(), potency: "" };
+  return { name: match[1].trim(), potency: match[2].replace(/\s+/g, "").toUpperCase() };
+}
+
+/** "1-0-1" -> "Morning + Night" */
+function doseHelp(dose: string) {
+  const value = dose.trim();
+  if (/^sos$/i.test(value)) return "Only when needed";
+  const parts = value.split("-").map((part) => part.trim());
+  if (parts.length !== 3) return "";
+  const names = ["Morning", "Afternoon", "Night"];
+  return names.filter((_, index) => parts[index] && parts[index] !== "0").join(" + ");
+}
+
+/* ---------- component ---------- */
 
 interface PrescriptionMedicineComposerProps {
   medicineOptions: MedicineInventoryItem[];
   items: PrescriptionMedicineItem[];
   onChange: (items: PrescriptionMedicineItem[]) => void;
+  autoFocus?: boolean;
 }
 
 export default function PrescriptionMedicineComposer({
   medicineOptions,
   items,
   onChange,
+  autoFocus = false,
 }: PrescriptionMedicineComposerProps) {
-  const [draft, setDraft] = useState<MedicineDraft>(EMPTY_MEDICINE);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const [showTips, setShowTips] = useState(false);
-  const medicineNameRef = useRef<HTMLInputElement>(null);
-  const componentId = useId();
-  const medicineIdCounter = useRef(0);
+  const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const doseRef = useRef<HTMLInputElement>(null);
 
-  function createMedicineId() {
-    medicineIdCounter.current += 1;
-    return `${componentId}-medicine-${medicineIdCounter.current}`;
-  }
+  const [query, setQuery] = useState("");
+  const [potency, setPotency] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [openNotes, setOpenNotes] = useState<Set<string>>(new Set());
 
-  function optionValue(medicine: MedicineInventoryItem) {
-    return medicine.potency ? `${medicine.name} — ${medicine.potency}` : medicine.name;
-  }
+  // These stay as the doctor sets them and apply to the next medicine added
+  const [dose, setDose] = useState(DEFAULT_DOSE);
+  const [food, setFood] = useState(DEFAULT_FOOD);
+  const [duration, setDuration] = useState(DEFAULT_DURATION);
+  const [quantity, setQuantity] = useState(DEFAULT_QUANTITY);
 
-  function findInventoryMedicine(value: string) {
-    const normalized = value.trim().toLocaleLowerCase();
-    return medicineOptions.find((medicine) =>
-      medicine.name.toLocaleLowerCase() === normalized ||
-      optionValue(medicine).toLocaleLowerCase() === normalized
-    );
-  }
+  // One entry per medicine + potency, so "Graphites 30C, 200C" becomes two choices
+  const catalogue = useMemo<CatalogueEntry[]>(() => {
+    const seen = new Set<string>();
+    const entries: CatalogueEntry[] = [];
+    for (const option of medicineOptions) {
+      const { name, potency: optionPotency } = optionInfo(option);
+      if (!name) continue;
+      const list = splitPotencies(optionPotency);
+      for (const value of list.length ? list : [""]) {
+        const key = keyOf(name, value);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push({ name, potency: value });
+      }
+    }
+    return entries;
+  }, [medicineOptions]);
 
-  function updateDraft(field: keyof MedicineDraft, value: string) {
-    setDraft((current) => {
-      if (field !== "name") return { ...current, [field]: value };
-      const selected = findInventoryMedicine(value);
-      return {
-        ...current,
-        name: value,
-        potency: selected?.potency || (value === current.name ? current.potency : ""),
-      };
+  const potenciesByName = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const entry of catalogue) {
+      if (!entry.potency) continue;
+      const key = entry.name.toLowerCase();
+      map.set(key, [...(map.get(key) || []), entry.potency]);
+    }
+    return map;
+  }, [catalogue]);
+
+  const suggestions = useMemo(() => {
+    const tokens = normalize(query).split(" ").filter(Boolean);
+    if (tokens.length === 0) return [];
+    const matches = catalogue.filter((entry) => {
+      const text = `${entry.name} ${entry.potency}`.toLowerCase();
+      return tokens.every((token) => text.includes(token));
     });
-    setError("");
+    const startsWith = (entry: CatalogueEntry) => (entry.name.toLowerCase().startsWith(tokens[0]) ? 0 : 1);
+    return matches.sort((a, b) => startsWith(a) - startsWith(b)).slice(0, 8);
+  }, [catalogue, query]);
+
+  const typedLooksNew =
+    Boolean(query.trim()) &&
+    !suggestions.some((entry) => normalize(`${entry.name} ${entry.potency}`) === normalize(query));
+
+  // Step 1: choose the name. Nothing is added yet; focus moves to Dose.
+  function chooseName(rawName: string, knownPotency = "") {
+    const parsed = knownPotency ? { name: rawName.trim(), potency: knownPotency } : splitPotency(rawName);
+    if (!parsed.name) return;
+    setQuery(parsed.name);
+    setPotency(parsed.potency);
+    setOpen(false);
+    setNotice("");
+    window.setTimeout(() => {
+      doseRef.current?.focus();
+      doseRef.current?.select();
+    }, 0);
   }
 
-  function cancelEdit() {
-    setDraft(EMPTY_MEDICINE);
-    setEditingId(null);
-    setError("");
-  }
-
-  function toggleDose(index: number) {
-    const slots = draft.dosageSchedule.split("-");
-    while (slots.length < 3) slots.push("0");
-    slots[index] = slots[index] === "0" ? "1" : "0";
-    updateDraft("dosageSchedule", slots.slice(0, 3).join("-"));
-  }
-
-  function applyDosePreset(schedule: string) {
-    updateDraft("dosageSchedule", schedule);
-  }
-
+  // Step 2: add it with the details chosen in the row.
   function addMedicine() {
-    const inventoryItem = findInventoryMedicine(draft.name);
-    if (!inventoryItem) {
-      setError("Choose a medicine from the clinic inventory.");
-      return;
-    }
-    if (
-      !/^(?:\d+-\d+-\d+|SOS)$/i.test(draft.dosageSchedule) ||
-      !draft.timing ||
-      !draft.quantity.trim() ||
-      !draft.duration.trim()
-    ) {
-      setError("Complete the dose, food timing, quantity, and duration.");
+    const name = query.trim();
+    if (!name) return;
+    const chosenPotency = potency.trim();
+
+    if (items.some((item) => keyOf(item.name, item.potency) === keyOf(name, chosenPotency))) {
+      setNotice(`${name}${chosenPotency ? ` ${chosenPotency}` : ""} is already in the list.`);
       return;
     }
 
-    const medicine: PrescriptionMedicineItem = {
-      ...draft,
-      id: editingId || createMedicineId(),
-      name: inventoryItem.name,
-      potency: draft.potency.trim() || inventoryItem.potency,
-      instructions: draft.instructions?.trim() || "",
-    };
-    onChange(editingId
-      ? items.map((item) => item.id === editingId ? medicine : item)
-      : [...items, medicine]
-    );
-    cancelEdit();
-    window.setTimeout(() => medicineNameRef.current?.focus(), 0);
+    const medicine = {
+      id: uid(),
+      name,
+      potency: chosenPotency,
+      dosageSchedule: dose.trim() || DEFAULT_DOSE,
+      timing: food || DEFAULT_FOOD,
+      duration: duration.trim() || DEFAULT_DURATION,
+      quantity: quantity.trim() || DEFAULT_QUANTITY,
+    } as PrescriptionMedicineItem;
+
+    onChange([...items, medicine]);
+    setQuery("");
+    setPotency("");
+    setOpen(false);
+    setActive(0);
+    setNotice("");
+    inputRef.current?.focus();
   }
 
-  function editMedicine(medicine: PrescriptionMedicineItem) {
-    setEditingId(medicine.id);
-    setDraft({
-      name: medicine.name,
-      potency: medicine.potency,
-      quantity: medicine.quantity,
-      dosageSchedule: medicine.dosageSchedule,
-      timing: medicine.timing,
-      duration: medicine.duration,
-      instructions: medicine.instructions || "",
-    });
-    setError("");
-    window.setTimeout(() => medicineNameRef.current?.focus(), 0);
+  function pickSuggestion(index: number) {
+    const entry = suggestions[index];
+    if (entry) chooseName(entry.name, entry.potency);
   }
 
-  function duplicateMedicine(medicine: PrescriptionMedicineItem) {
-    onChange([...items, { ...medicine, id: createMedicineId() }]);
+  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    const lastIndex = Math.max(typedLooksNew ? suggestions.length : suggestions.length - 1, 0);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setOpen(true);
+      setActive((current) => Math.min(current + 1, lastIndex));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive((current) => Math.max(current - 1, 0));
+    } else if (event.key === "Escape") {
+      setOpen(false);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (active < suggestions.length && suggestions[active]) pickSuggestion(active);
+      else chooseName(query);
+    }
   }
 
-  function deleteMedicine(id: string) {
+  // Enter inside a detail field adds the medicine
+  function addOnEnter(event: React.KeyboardEvent) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addMedicine();
+    }
+  }
+
+  function updateItem(id: string, patch: Partial<PrescriptionMedicineItem>) {
+    onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  }
+
+  function removeItem(id: string) {
     onChange(items.filter((item) => item.id !== id));
-    if (editingId === id) cancelEdit();
   }
 
-  const selectedInventory = findInventoryMedicine(draft.name);
-  const doseParts = draft.dosageSchedule.split("-");
+  function removeAll() {
+    if (window.confirm("Remove all medicines from this prescription?")) onChange([]);
+  }
+
+  function toggleNote(id: string) {
+    setOpenNotes((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   return (
-    <>
-      <section className={`rx2-entry${editingId ? " is-editing" : ""}`}>
-        <div className="rx2-entry-head">
-          <div>
-            <h4>{editingId ? "Edit medicine" : "Add medicine"}</h4>
-            {editingId && <span className="rx2-edit-pill">Editing prescribed medicine</span>}
-          </div>
-          <button
-            type="button"
-            className={`rx2-tips-btn${showTips ? " on" : ""}`}
-            onClick={() => setShowTips((current) => !current)}
-            aria-expanded={showTips}
-          >
-            <span>?</span> Tips
-          </button>
+    <div className="rxc">
+      <style>{`
+        .rxc { --cols: 32px minmax(150px, 1.5fr) 108px 84px 118px 100px 92px 76px; }
+        .rxc * { box-sizing: border-box; }
+
+        .rxc-card { background: #fff; border: 1px solid #DDE1F5; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(30,41,59,.06); }
+        .rxc-card-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; }
+        .rxc-card-head h4 { margin: 0; font-size: 15px; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 8px; }
+        .rxc-count { min-width: 22px; padding: 0 8px; border-radius: 999px; background: #4338CA; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+        .rxc-link { background: none; border: none; color: #DC2626; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+
+        /* ---- add strip ---- */
+        .rxc-strip { background: #F6F7FF; border-top: 1px solid #E6E9FA; border-bottom: 1px solid #E6E9FA; padding: 12px 14px; }
+        .rxc-grid { display: grid; grid-template-columns: var(--cols); gap: 8px; align-items: end; }
+        .rxc-name-field { grid-column: 1 / 4; position: relative; }
+        .rxc-lab { display: block; font-size: 10.5px; font-weight: 700; color: #64748b; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+        .rxc-in { width: 100%; height: 40px; padding: 0 11px; font-size: 14px; color: #1e293b; border: 1.5px solid #DDE1F5; border-radius: 10px; background: #fff; outline: none; font-family: inherit; }
+        .rxc-in:focus { border-color: #4338CA; box-shadow: 0 0 0 3px rgba(67,56,202,.12); }
+        .rxc-name-field .rxc-in { font-size: 14.5px; }
+        .rxc-add-btn { width: 100%; height: 40px; border: none; border-radius: 10px; background: #16A34A; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; white-space: nowrap; }
+        .rxc-add-btn:hover { background: #15803D; }
+        .rxc-add-btn:disabled { background: #CBD5E1; cursor: not-allowed; }
+        .rxc-notice { margin-top: 10px; padding: 7px 11px; border-radius: 8px; background: #FEF3C7; color: #92400E; font-size: 12.5px; }
+
+        .rxc-drop { position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid #D8DCFA; border-radius: 12px; box-shadow: 0 14px 32px rgba(15,23,42,.18); max-height: 300px; overflow-y: auto; padding: 5px; }
+        .rxc-opt { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 9px 12px; border: none; background: transparent; border-radius: 8px; font-size: 14px; text-align: left; cursor: pointer; }
+        .rxc-opt:hover, .rxc-opt.on { background: #EEF0FF; }
+        .rxc-opt small { color: #4338CA; font-size: 12px; font-weight: 700; background: #E0E4FF; padding: 2px 8px; border-radius: 999px; }
+        .rxc-opt.typed { color: #15803D; font-weight: 600; }
+
+        /* ---- table ---- */
+        .rxc-scroll { max-height: max(230px, calc(100vh - 560px)); overflow: auto; scrollbar-width: thin; }
+        .rxc-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+        .rxc-scroll::-webkit-scrollbar-thumb { background: #CBD2EE; border-radius: 8px; }
+        .rxc-table { min-width: 800px; }
+        .rxc-line { display: grid; grid-template-columns: var(--cols); gap: 8px; align-items: center; }
+        .rxc-thead { position: sticky; top: 0; z-index: 2; background: #fff; border-bottom: 1px solid #E6E9FA; padding: 9px 14px; font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+        .rxc-row { padding: 8px 14px; border-bottom: 1px solid #F0F2FC; }
+        .rxc-row:last-child { border-bottom: none; }
+        .rxc-row:hover { background: #FAFBFF; }
+
+        .rxc-num { width: 24px; height: 24px; border-radius: 50%; background: #EEF0FF; color: #4338CA; font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+        .rxc-med { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .rxc-name { font-weight: 700; font-size: 14.5px; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .rxc-sub { font-size: 11.5px; color: #64748b; min-height: 14px; }
+
+        .rxc-cell { width: 100%; height: 36px; padding: 0 9px; font-size: 13.5px; color: #1e293b; border: 1px solid #E8EBF8; border-radius: 8px; background: #FCFCFF; outline: none; font-family: inherit; }
+        .rxc-cell:hover { border-color: #C7CCF5; background: #fff; }
+        .rxc-cell:focus { border-color: #4338CA; background: #fff; box-shadow: 0 0 0 3px rgba(67,56,202,.10); }
+        .rxc-cell.bad { border-color: #F87171; background: #FEF2F2; }
+        .rxc-cell.warn { border-color: #F59E0B; background: #FFFBEB; color: #92400E; font-weight: 600; }
+        select.rxc-cell, select.rxc-in { appearance: none; -webkit-appearance: none; padding-right: 26px; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>"); background-repeat: no-repeat; background-position: right 9px center; }
+
+        .rxc-actions { display: flex; justify-content: flex-end; gap: 4px; }
+        .rxc-icon { width: 32px; height: 32px; border: none; border-radius: 8px; background: transparent; cursor: pointer; font-size: 15px; line-height: 1; color: #64748b; }
+        .rxc-icon:hover { background: #EEF0FF; color: #4338CA; }
+        .rxc-icon.on { background: #EEF0FF; color: #4338CA; }
+        .rxc-icon.x { color: #DC2626; font-size: 19px; }
+        .rxc-icon.x:hover { background: #FEE2E2; }
+        .rxc-note-in { margin: 7px 0 0 40px; width: calc(100% - 40px); height: 36px; padding: 0 10px; font-size: 13px; border: 1px solid #E8EBF8; border-radius: 8px; background: #fff; outline: none; font-family: inherit; }
+        .rxc-note-in:focus { border-color: #4338CA; }
+
+        .rxc-empty { padding: 26px 16px; text-align: center; color: #64748b; font-size: 13.5px; }
+
+        @media (max-width: 900px) {
+          .rxc-grid { grid-template-columns: repeat(4, 1fr); }
+          .rxc-name-field { grid-column: 1 / -1; }
+          .rxc-btn-cell { grid-column: 1 / -1; }
+        }
+      `}</style>
+
+      <datalist id={`${listId}-dose`}>{DOSE_OPTIONS.map((value) => <option key={value} value={value} />)}</datalist>
+      <datalist id={`${listId}-duration`}>{DURATION_OPTIONS.map((value) => <option key={value} value={value} />)}</datalist>
+      <datalist id={`${listId}-potency`}>{POTENCY_OPTIONS.map((value) => <option key={value} value={value} />)}</datalist>
+      <datalist id={`${listId}-pot-new`}>
+        {(potenciesByName.get(query.trim().toLowerCase()) || POTENCY_OPTIONS).map((value) => (
+          <option key={value} value={value} />
+        ))}
+      </datalist>
+
+      <section className="rxc-card">
+        <div className="rxc-card-head">
+          <h4>
+            Medicines
+            {items.length > 0 && <span className="rxc-count">{items.length}</span>}
+          </h4>
+          {items.length > 1 && <button type="button" className="rxc-link" onClick={removeAll}>Remove all</button>}
         </div>
 
-        <div className="rx2-grid">
-          <div className="rx-field rx2-name">
-            <span>Medicine</span>
-            <input
-              ref={medicineNameRef}
-              className="rx-input"
-              list="prescription-medicine-inventory"
-              value={draft.name}
-              onChange={(event) => updateDraft("name", event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  addMedicine();
-                }
-              }}
-              placeholder="Type name, then Enter to add"
-              autoComplete="off"
-              aria-label="Select medicine from inventory"
-            />
-            <datalist id="prescription-medicine-inventory">
-              {medicineOptions.map((medicine) => (
-                <option
-                  key={medicine.id}
-                  value={optionValue(medicine)}
-                  label={`${medicine.form}${medicine.status === "In Stock" ? "" : ` · ${medicine.status}`}`}
-                />
-              ))}
-            </datalist>
-            {selectedInventory && (
-              <span className="rx2-inventory-status">
-                {selectedInventory.form} · {selectedInventory.status}
-                {selectedInventory.status === "Out of Stock" && " — verify availability before dispensing"}
-              </span>
-            )}
-          </div>
-
-          <div className="rx-field rx2-potency">
-            <span>Potency</span>
-            <input
-              className="rx-input"
-              value={draft.potency}
-              onChange={(event) => updateDraft("potency", event.target.value)}
-              placeholder="e.g. 30C"
-              maxLength={50}
-            />
-          </div>
-
-          <div className="rx-field rx2-qty">
-            <span>Quantity</span>
-            <input
-              className="rx-input"
-              value={draft.quantity}
-              onChange={(event) => updateDraft("quantity", event.target.value)}
-              placeholder="e.g. 4 pills"
-              maxLength={100}
-            />
-          </div>
-
-          <div className="rx-field rx2-dose">
-            <span>Dose <em>M · A · N</em></span>
-            <div className="rx2-dose-row">
+        {/* ===== Add a medicine: choose the name, set the details, then add ===== */}
+        <div className="rxc-strip">
+          <div className="rxc-grid">
+            <div className="rxc-name-field">
+              <label className="rxc-lab" htmlFor={`${listId}-name`}>Medicine name</label>
               <input
-                className="rx-input rx2-dose-input"
-                value={draft.dosageSchedule}
-                onChange={(event) => updateDraft("dosageSchedule", event.target.value)}
-                onKeyDown={(event) => {
-                  const key = event.key.toLowerCase();
-                  if (key === "b" || key === "t") {
-                    event.preventDefault();
-                    applyDosePreset(key === "b" ? "1-0-1" : "1-1-1");
-                  } else if (key === "m" || key === "a" || key === "n") {
-                    event.preventDefault();
-                    toggleDose(key === "m" ? 0 : key === "a" ? 1 : 2);
-                  }
+                id={`${listId}-name`}
+                ref={inputRef}
+                className="rxc-in"
+                value={query}
+                autoFocus={autoFocus}
+                placeholder="Search medicine, then press Enter to choose it"
+                autoComplete="off"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setOpen(true);
+                  setActive(0);
+                  setNotice("");
                 }}
-                aria-label="Dose schedule"
+                onFocus={() => setOpen(true)}
+                onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+                onKeyDown={handleKeyDown}
               />
-              <div className="rx2-slots" aria-label="Toggle morning, afternoon, and night doses">
-                {(["M", "A", "N"] as const).map((slot, index) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    className={`rx2-slot${doseParts[index] && doseParts[index] !== "0" ? " on" : ""}`}
-                    onClick={() => toggleDose(index)}
-                    title={`${slot} dose`}
-                  >
-                    {slot}
-                  </button>
-                ))}
-              </div>
+              {open && query.trim() && (
+                <div className="rxc-drop" role="listbox">
+                  {suggestions.map((entry, index) => (
+                    <button
+                      key={keyOf(entry.name, entry.potency)}
+                      type="button"
+                      role="option"
+                      aria-selected={index === active}
+                      className={`rxc-opt${index === active ? " on" : ""}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => pickSuggestion(index)}
+                    >
+                      <span>{entry.name}</span>
+                      {entry.potency && <small>{entry.potency}</small>}
+                    </button>
+                  ))}
+                  {typedLooksNew && (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={active === suggestions.length}
+                      className={`rxc-opt typed${active === suggestions.length ? " on" : ""}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => chooseName(query)}
+                    >
+                      Use “{query.trim()}” as typed
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-            <div className="rx2-presets">
-              {DOSAGE_PRESETS.map((preset) => (
-                <button
-                  key={preset.shortcut}
-                  type="button"
-                  className={`rx2-preset${draft.dosageSchedule === preset.schedule ? " on" : ""}`}
-                  title={`${preset.title} (press ${preset.shortcut})`}
-                  onClick={() => applyDosePreset(preset.schedule)}
-                >
-                  {preset.shortcut} · {preset.schedule}
-                </button>
-              ))}
-              <button
-                type="button"
-                className={`rx2-preset${draft.dosageSchedule.toUpperCase() === "SOS" ? " on" : ""}`}
-                onClick={() => applyDosePreset("SOS")}
-                title="Use only when required"
-              >
-                SOS
+
+            <div>
+              <label className="rxc-lab" htmlFor={`${listId}-p`}>Potency</label>
+              <input
+                id={`${listId}-p`}
+                className="rxc-in"
+                list={`${listId}-pot-new`}
+                value={potency}
+                placeholder="e.g. 30C"
+                onChange={(event) => setPotency(event.target.value)}
+                onKeyDown={addOnEnter}
+              />
+            </div>
+            <div>
+              <label className="rxc-lab" htmlFor={`${listId}-d`}>Dose</label>
+              <input
+                id={`${listId}-d`}
+                ref={doseRef}
+                className="rxc-in"
+                list={`${listId}-dose`}
+                value={dose}
+                title={doseHelp(dose)}
+                onChange={(event) => setDose(event.target.value)}
+                onKeyDown={addOnEnter}
+              />
+            </div>
+            <div>
+              <label className="rxc-lab" htmlFor={`${listId}-f`}>Food</label>
+              <select id={`${listId}-f`} className="rxc-in" value={food} onChange={(event) => setFood(event.target.value)}>
+                {FOOD_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="rxc-lab" htmlFor={`${listId}-du`}>Duration</label>
+              <input
+                id={`${listId}-du`}
+                className="rxc-in"
+                list={`${listId}-duration`}
+                value={duration}
+                onChange={(event) => setDuration(event.target.value)}
+                onKeyDown={addOnEnter}
+              />
+            </div>
+            <div>
+              <label className="rxc-lab" htmlFor={`${listId}-q`}>Qty</label>
+              <input
+                id={`${listId}-q`}
+                className="rxc-in"
+                value={quantity}
+                onChange={(event) => setQuantity(event.target.value)}
+                onKeyDown={addOnEnter}
+              />
+            </div>
+            <div className="rxc-btn-cell">
+              <button type="button" className="rxc-add-btn" disabled={!query.trim()} onClick={addMedicine}>
+                Add
               </button>
             </div>
           </div>
-
-          <div className="rx-field rx2-food">
-            <span>Food <em>A · B · W</em></span>
-            <div className="rx2-segment" role="group" aria-label="Food timing">
-              {([
-                ["Any time", "Any"],
-                ["After food", "After"],
-                ["Before food", "Before"],
-                ["With food", "With"],
-              ] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`rx2-seg${draft.timing === value ? " on" : ""}`}
-                  onClick={() => updateDraft("timing", value)}
-                  title={value}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="rx-field rx2-duration">
-            <span>Duration</span>
-            <input
-              className="rx-input"
-              value={draft.duration}
-              onChange={(event) => updateDraft("duration", event.target.value)}
-              placeholder="e.g. 7 days"
-              maxLength={100}
-            />
-          </div>
-
-          <div className="rx-field rx2-note">
-            <span>Special instructions <em>optional</em></span>
-            <input
-              className="rx-input"
-              value={draft.instructions || ""}
-              onChange={(event) => updateDraft("instructions", event.target.value)}
-              placeholder="e.g. Dissolve under the tongue; avoid mint/coffee 30 min before"
-              maxLength={500}
-            />
-          </div>
-
-          <div className="rx2-actions">
-            {editingId && (
-              <button type="button" className="rx-btn rx-btn-ghost" onClick={cancelEdit}>
-                Cancel
-              </button>
-            )}
-            <button type="button" className="rx2-add-btn" onClick={addMedicine}>
-              {editingId ? <IconCheck size={16} /> : <IconPlus size={16} />}
-              {editingId ? "Update" : "Add"}
-            </button>
-          </div>
+          {notice && <div className="rxc-notice" role="status">{notice}</div>}
         </div>
 
-        {error && <p role="alert" className="admin-alert alert-error" style={{ margin: "10px 0 0" }}>{error}</p>}
-        {showTips && (
-          <div className="rx2-shortcuts">
-            <strong>Quick entry:</strong> Select an inventory medicine and press <kbd>Enter</kbd> to add.
-            In the dose field, press <kbd>B</kbd> for 1-0-1, <kbd>T</kbd> for 1-1-1, or <kbd>M</kbd>/<kbd>A</kbd>/<kbd>N</kbd> to toggle a time.
-            Use <kbd>SOS</kbd> only when required. Low-stock status is shown; this does not dispense or decrement inventory.
-          </div>
-        )}
-      </section>
-
-      <section>
-        <div className="rx2-list-head">
-          <h4>Prescribed medicines <span className="rx2-count">{items.length}</span></h4>
-        </div>
+        {/* ===== Medicines table ===== */}
         {items.length === 0 ? (
-          <p className="rx2-empty">No medicines added yet. Choose a medicine from inventory above to start the prescription.</p>
+          <div className="rxc-empty">
+            No medicines yet. Search a name above and press <strong>Enter</strong>, set the details, then click <strong>Add</strong>. You can also copy from the last visit.
+          </div>
         ) : (
-          <div className="rx2-table-wrap">
-            <table className="rx2-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Medicine</th>
-                  <th>Qty</th>
-                  <th>Dose</th>
-                  <th>Food</th>
-                  <th>Duration</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((medicine, index) => (
-                  <tr key={medicine.id} className={editingId === medicine.id ? "is-editing" : ""}>
-                    <td className="rx2-num">{index + 1}</td>
-                    <td>
-                      <div className="rx2-med-line">
-                        <strong>{medicine.name}</strong>
-                        {medicine.potency && <span className="rx2-potency-tag">{medicine.potency}</span>}
+          <div className="rxc-scroll">
+            <div className="rxc-table">
+              <div className="rxc-line rxc-thead" aria-hidden="true">
+                <span>#</span>
+                <span>Medicine</span>
+                <span>Potency</span>
+                <span>Dose</span>
+                <span>Food</span>
+                <span>Duration</span>
+                <span>Qty</span>
+                <span />
+              </div>
+
+              {items.map((item, index) => {
+                const noteOpen = openNotes.has(item.id) || Boolean(item.instructions);
+                const choices = splitPotencies(item.potency);
+                const unresolved = choices.length > 1; // e.g. "30C, 200C": doctor must pick one
+                const knownPotencies = potenciesByName.get(item.name.toLowerCase());
+                return (
+                  <div key={item.id} className="rxc-row">
+                    {knownPotencies && (
+                      <datalist id={`${listId}-p-${item.id}`}>
+                        {knownPotencies.map((value) => <option key={value} value={value} />)}
+                      </datalist>
+                    )}
+                    <div className="rxc-line">
+                      <span className="rxc-num">{index + 1}</span>
+
+                      <div className="rxc-med">
+                        <span className="rxc-name" title={item.name}>{item.name}</span>
+                        <span className="rxc-sub">{doseHelp(item.dosageSchedule)}</span>
                       </div>
-                      {medicine.instructions && <div className="rx2-sub">{medicine.instructions}</div>}
-                    </td>
-                    <td className="rx2-nowrap">{medicine.quantity}</td>
-                    <td>
-                      <span className="rx2-dose-code">{medicine.dosageSchedule}</span>
-                      <div className="rx2-sub">{medicine.dosageSchedule === "SOS" ? "When required" : "M · A · N"}</div>
-                    </td>
-                    <td className="rx2-food-cell">{medicine.timing}</td>
-                    <td className="rx2-nowrap">{medicine.duration}</td>
-                    <td>
-                      <div className="rx2-row-actions">
-                        <button type="button" className="rx2-icon-btn rx2-edit" onClick={() => editMedicine(medicine)} aria-label={`Edit ${medicine.name}`} title="Edit">
-                          <IconEdit size={14} />
+
+                      {unresolved ? (
+                        <select
+                          className="rxc-cell warn"
+                          aria-label={`Choose potency for ${item.name}`}
+                          value=""
+                          onChange={(event) => {
+                            if (event.target.value) updateItem(item.id, { potency: event.target.value });
+                          }}
+                        >
+                          <option value="">Choose…</option>
+                          {choices.map((value) => <option key={value} value={value}>{value}</option>)}
+                        </select>
+                      ) : (
+                        <input
+                          className="rxc-cell"
+                          aria-label={`Potency for ${item.name}`}
+                          list={knownPotencies ? `${listId}-p-${item.id}` : `${listId}-potency`}
+                          value={item.potency}
+                          placeholder="—"
+                          onChange={(event) => updateItem(item.id, { potency: event.target.value })}
+                        />
+                      )}
+
+                      <input
+                        className={`rxc-cell${item.dosageSchedule.trim() ? "" : " bad"}`}
+                        aria-label={`Dose for ${item.name}`}
+                        list={`${listId}-dose`}
+                        value={item.dosageSchedule}
+                        onChange={(event) => updateItem(item.id, { dosageSchedule: event.target.value })}
+                      />
+
+                      <select
+                        className={`rxc-cell${item.timing ? "" : " bad"}`}
+                        aria-label={`Food timing for ${item.name}`}
+                        value={item.timing}
+                        onChange={(event) =>
+                          updateItem(item.id, { timing: event.target.value as PrescriptionMedicineItem["timing"] })
+                        }
+                      >
+                        {!FOOD_OPTIONS.includes(item.timing) && <option value={item.timing}>{item.timing || "Choose…"}</option>}
+                        {FOOD_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                      </select>
+
+                      <input
+                        className={`rxc-cell${item.duration.trim() ? "" : " bad"}`}
+                        aria-label={`Duration for ${item.name}`}
+                        list={`${listId}-duration`}
+                        value={item.duration}
+                        onChange={(event) => updateItem(item.id, { duration: event.target.value })}
+                      />
+
+                      <input
+                        className={`rxc-cell${item.quantity.trim() ? "" : " bad"}`}
+                        aria-label={`Quantity for ${item.name}`}
+                        value={item.quantity}
+                        onChange={(event) => updateItem(item.id, { quantity: event.target.value })}
+                      />
+
+                      <div className="rxc-actions">
+                        <button
+                          type="button"
+                          className={`rxc-icon${noteOpen ? " on" : ""}`}
+                          title="Add a special note"
+                          aria-label={`Note for ${item.name}`}
+                          onClick={() => toggleNote(item.id)}
+                        >
+                          ✎
                         </button>
-                        <button type="button" className="rx2-icon-btn" onClick={() => duplicateMedicine(medicine)} aria-label={`Copy ${medicine.name}`} title="Copy">
-                          <IconCopy size={14} />
-                        </button>
-                        <button type="button" className="rx2-icon-btn rx2-del" onClick={() => deleteMedicine(medicine.id)} aria-label={`Delete ${medicine.name}`} title="Delete">
-                          <IconTrash size={14} />
+                        <button
+                          type="button"
+                          className="rxc-icon x"
+                          title="Remove"
+                          aria-label={`Remove ${item.name}`}
+                          onClick={() => removeItem(item.id)}
+                        >
+                          ×
                         </button>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+
+                    {noteOpen && (
+                      <input
+                        className="rxc-note-in"
+                        placeholder="Special note, e.g. dissolve under the tongue"
+                        value={item.instructions || ""}
+                        onChange={(event) => updateItem(item.id, { instructions: event.target.value || undefined })}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
-    </>
+    </div>
   );
 }

@@ -3,8 +3,8 @@ export default function PortalFooter() {
     <footer className="meditro-footer" id="contact">
       <div className="footer-wave-top" aria-hidden="true">
         <svg viewBox="0 0 1440 100" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
-          <path d="M0 40C240 100 480 0 720 40C960 80 1200 10 1440 50V100H0V40Z" fill="#F3F4FF" />
-          <path d="M0 40C240 100 480 0 720 40C960 80 1200 10 1440 50" stroke="#DCDEFE" strokeWidth="3" fill="none" />
+          <path d="M0 40C240 100 480 0 720 40C960 80 1200 10 1440 50V100H0V40Z" fill="#F2F8FF" />
+          <path d="M0 40C240 100 480 0 720 40C960 80 1200 10 1440 50" stroke="#CBE0F8" strokeWidth="3" fill="none" />
         </svg>
       </div>
       <div className="footer-main-wrap">
@@ -13,7 +13,7 @@ export default function PortalFooter() {
           <div className="footer-col-brand">
             <a href="/" className="brand-meditro">
               <span className="brand-logo-icon" aria-hidden="true">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M12 2v20M2 12h20" stroke="var(--primary)" strokeWidth="3" strokeLinecap="round" /></svg>
+                <img src="/logoAppointify.png" alt="Appointify logo" />
               </span>
               <span className="brand-text-wrap"><strong>Appointify</strong><small>Clinic management</small></span>
             </a>

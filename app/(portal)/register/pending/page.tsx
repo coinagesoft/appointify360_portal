@@ -24,7 +24,7 @@ export default function PendingPage() {
 
   return (
     <div className="auth-layout">
-      <div className="container auth-topbar"><Link href="/" className="brand"><span className="brand-mark">+</span>Appointify</Link></div>
+      <div className="container auth-topbar"><Link href="/" className="brand"><span className="brand-mark"><img src="/logoAppointify.png" alt="Appointify" /></span>Appointify</Link></div>
       <main className="pending-shell">
         <div className="approval-strip" aria-label="Approval progress">
           {["Submitted", "Verified", "Awaiting approval", "Active"].map((label, index) => (

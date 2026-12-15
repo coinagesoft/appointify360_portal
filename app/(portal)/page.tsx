@@ -2,41 +2,33 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { plans, PlanName } from "@/fixtures/plans";
-
-const comparisonRows = [
-  ["Attending Specialists & Doctors", "1 Doctor", "Up to 5 Doctors", "Up to 15 Doctors"],
-  ["Receptionist & Staff Logins", "1 Receptionist", "Up to 5 Staff", "Up to 10 Staff"],
-  ["Appointments & Walk-in Queue", "Yes", "Yes", "Yes"],
-  ["Patient Directory & Account Balances", "Yes", "Yes", "Yes"],
-  ["Direct Payments & Receipt Invoicing", "Yes", "Yes", "Yes"],
-  ["Consultation Timetable & Leave Blocks", "Yes", "Yes", "Yes"],
-  ["Electronic Prescription (Rx) Letterhead", "Yes", "Yes", "Yes"],
-  ["Basic Medicine Catalog", "Yes", "Yes", "Yes"],
-  ["Multi-Doctor Assignment & Picker", "No", "Yes", "Yes"],
-  ["Per-Doctor Consultation Schedules", "No", "Yes", "Yes"],
-  ["Revenue Analytics & Financial Bar Charts", "No", "Yes", "Yes"],
-  ["Pharmacy Inventory & Stock Reorder Alerts", "No", "Yes", "Yes"],
-  ["Dedicated Pharmacist Role Access", "No", "Yes", "Yes"],
-  ["WhatsApp & Automated Voice Reminders", "No", "Yes", "Yes"],
-  ["Complete Clinical EMR & Vitals Tracking", "No", "No", "Yes"],
-  ["Active Allergy Warnings & Medical History", "No", "No", "Yes"],
-  ["Clinical Examination & Visit Notes", "No", "No", "Yes"],
-  ["Online Google Meet Video Consultations", "No", "No", "Yes"],
-  ["Pathology & Biopsy Lab Workflow", "No", "No", "Yes"],
-];
+import {
+  DEFAULT_DYNAMIC_PLANS,
+  DynamicPlan,
+  EXISTING_FEATURES,
+  FEATURE_BY_KEY,
+  loadSuperAdminState,
+} from "@/lib/super-admin-store";
 
 export default function PlansPage() {
+  const [plans, setPlans] = useState<DynamicPlan[]>(DEFAULT_DYNAMIC_PLANS);
   const [activePlan, setActivePlan] = useState<string | null>(null);
 
   useEffect(() => {
-    setActivePlan(localStorage.getItem("appointify_plan"));
+    const sync = () => {
+      const state = loadSuperAdminState();
+      setPlans(state.plans);
+      setActivePlan(localStorage.getItem("appointify_plan"));
+    };
+    sync();
+    window.addEventListener("appointify:superadmin-updated", sync);
+    return () => window.removeEventListener("appointify:superadmin-updated", sync);
   }, []);
 
   return (
     <>
       <section className="container plans-hero">
-        <div className="eyebrow">Clinic Plans & Features</div>
+        <div className="eyebrow">Clinic Plans &amp; Features</div>
         <h1>Choose the plan that fits your clinic</h1>
         <p>
           Compare features and unlock the clinical tools your medical team needs.
@@ -44,28 +36,52 @@ export default function PlansPage() {
         </p>
       </section>
 
-      <section className="container plans-grid" aria-label="Available plans">
+      <section
+        className="container plans-grid"
+        aria-label="Available plans"
+        style={
+          plans.length !== 3
+            ? { gridTemplateColumns: `repeat(${Math.min(plans.length, 4)}, minmax(0, 1fr))` }
+            : undefined
+        }
+      >
         {plans.map((plan) => {
           const active = activePlan === plan.name;
           return (
-            <article className={`plan-card ${plan.name === "Multi" ? "featured" : ""}`} key={plan.name}>
-              {plan.name === "Multi" && <span className="recommended">Recommended</span>}
+            <article className={`plan-card ${plan.recommended ? "featured" : ""}`} key={plan.id}>
+              {plan.recommended && <span className="recommended">Recommended</span>}
               <h2 className="plan-name">{plan.name} Plan</h2>
               <p className="plan-summary">{plan.summary}</p>
               <ul className="plan-features">
-                {plan.features.map((feature) => (
-                  <li className="plan-feature" key={feature}>
-                    <span className="check">✓</span>
-                    <span>{feature}</span>
+                <li className="plan-feature">
+                  <span className="check">✓</span>
+                  <span>
+                    {plan.limits.doctors} &bull; {plan.limits.receptionists}
+                  </span>
+                </li>
+                {plan.features.slice(0, 7).map((fKey) => {
+                  const def = FEATURE_BY_KEY[fKey];
+                  if (!def) return null;
+                  return (
+                    <li className="plan-feature" key={fKey}>
+                      <span className="check">✓</span>
+                      <span>{def.label}</span>
+                    </li>
+                  );
+                })}
+                {plan.features.length > 7 && (
+                  <li className="plan-feature" style={{ color: "var(--primary)", fontWeight: 700 }}>
+                    <span className="check">+</span>
+                    <span>+{plan.features.length - 7} more features in matrix below</span>
                   </li>
-                ))}
+                )}
               </ul>
               {active ? (
                 <Link className="btn btn-ghost btn-block" href="/app">
                   Active in Portal (Open Portal)
                 </Link>
               ) : (
-                <Link className="btn btn-cta btn-block" href={`/register?plan=${plan.name}`}>
+                <Link className="btn btn-cta btn-block" href={`/register?plan=${encodeURIComponent(plan.name)}`}>
                   {activePlan ? "Switch to this plan" : "Select this plan"}
                 </Link>
               )}
@@ -82,22 +98,41 @@ export default function PlansPage() {
               <thead>
                 <tr>
                   <th>Platform Capability</th>
-                  <th>Solo Plan</th>
-                  <th>Multi Plan</th>
-                  <th>Full Plan</th>
+                  {plans.map((p) => (
+                    <th key={p.id}>{p.name} Plan</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {comparisonRows.map((row) => (
-                  <tr key={row[0]}>
-                    {row.map((cell, index) => (
-                      <td
-                        className={index > 0 ? (cell === "Yes" ? "yes" : cell === "No" ? "no" : "") : ""}
-                        key={`${row[0]}-${index}`}
-                      >
-                        {cell === "Yes" ? "✓" : cell === "No" ? "—" : cell}
-                      </td>
-                    ))}
+                <tr>
+                  <td>Attending Specialists &amp; Doctors</td>
+                  {plans.map((p) => (
+                    <td key={`${p.id}-doc`}>{p.limits.doctors}</td>
+                  ))}
+                </tr>
+                <tr>
+                  <td>Receptionist &amp; Staff Logins</td>
+                  {plans.map((p) => (
+                    <td key={`${p.id}-rec`}>{p.limits.receptionists}</td>
+                  ))}
+                </tr>
+                <tr>
+                  <td>Pharmacist Access</td>
+                  {plans.map((p) => (
+                    <td key={`${p.id}-pharm`}>{p.limits.pharmacists}</td>
+                  ))}
+                </tr>
+                {EXISTING_FEATURES.map((ef) => (
+                  <tr key={ef.key}>
+                    <td>{ef.label}</td>
+                    {plans.map((p) => {
+                      const has = p.features.includes(ef.key);
+                      return (
+                        <td className={has ? "yes" : "no"} key={`${ef.key}-${p.id}`}>
+                          {has ? "✓" : "—"}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>

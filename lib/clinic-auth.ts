@@ -196,12 +196,26 @@ async function ensureAdminUsersTable(pool: Pool) {
 
 async function authenticateInClinic(clinic: ClinicId, email: string, password: string) {
   const pool = getPool(clinic);
-  await ensureAdminUsersTable(pool);
-  const [rows] = await pool.execute<AdminUserRow[]>(
-    `SELECT id, email, password_hash, name, role, doctor_slug, active
-     FROM admin_users WHERE email = ? LIMIT 1`,
-    [email]
-  );
+  let rows: AdminUserRow[];
+  try {
+    [rows] = await pool.execute<AdminUserRow[]>(
+      `SELECT id, email, password_hash, name, role, doctor_slug, active
+       FROM admin_users WHERE email = ? LIMIT 1`,
+      [email]
+    );
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === "ER_NO_SUCH_TABLE") {
+      await ensureAdminUsersTable(pool);
+      [rows] = await pool.execute<AdminUserRow[]>(
+        `SELECT id, email, password_hash, name, role, doctor_slug, active
+         FROM admin_users WHERE email = ? LIMIT 1`,
+        [email]
+      );
+    } else {
+      throw error;
+    }
+  }
   const row = rows[0];
   const passwordMatches = await verifyPassword(password, row?.password_hash);
   const active = row?.active === 1;
@@ -225,11 +239,34 @@ async function authenticateInClinic(clinic: ClinicId, email: string, password: s
 
 export async function authenticateClinicUser(email: string, password: string) {
   const normalizedEmail = email.trim().toLowerCase();
-  const checks = await Promise.all(
-    [...getClinicRegistry().keys()].map((clinic) =>
-      authenticateInClinic(clinic, normalizedEmail, password)
-    )
+  const clinicKeys = [...getClinicRegistry().keys()];
+  const settled = await Promise.allSettled(
+    clinicKeys.map((clinic) => authenticateInClinic(clinic, normalizedEmail, password))
   );
+
+  const checks = settled
+    .filter(
+      (
+        result
+      ): result is PromiseFulfilledResult<Awaited<ReturnType<typeof authenticateInClinic>>> =>
+        result.status === "fulfilled"
+    )
+    .map((result) => result.value);
+
+  settled.forEach((result, index) => {
+    if (result.status === "rejected") {
+      const msg = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      console.error(`[clinic-auth] "${clinicKeys[index]}" DB error:`, msg);
+    }
+  });
+
+  if (checks.length === 0) {
+    const firstRejected = settled.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
+    throw firstRejected?.reason ?? new Error("All clinic databases are unreachable.");
+  }
+
   const matches = checks.flatMap((check) => (check.user ? [check.user] : []));
 
   if (matches.length === 0) return { kind: "invalid" as const };

@@ -93,7 +93,7 @@ export default function AdminAppointmentsTab({
   onAddAppointment,
   onDeleteAppointment,
 }: AdminAppointmentsTabProps) {
-  const { canAccess } = useEntitlements();
+  const { canAccess, hasFeature } = useEntitlements();
   const isMulti = canAccess("multiDoctor");
 
   const [viewMode, setViewMode] = useState<"table" | "calendar">("table");
@@ -214,7 +214,8 @@ export default function AdminAppointmentsTab({
     newTime: string,
     reason: string,
     consultationMode: Appointment["consultationMode"],
-    meetLink?: string
+    meetLink?: string,
+    rescheduleNotes?: string
   ) {
     const target = appointments.find((a) => a.id === id);
     if (target) {
@@ -224,7 +225,7 @@ export default function AdminAppointmentsTab({
         time: newTime,
         consultationMode,
         meetLink: consultationMode === "Online Video (Google Meet)" ? meetLink : undefined,
-        notes: target.notes ? `${target.notes} · Rescheduled: ${reason}` : `Rescheduled: ${reason}`,
+        notes: [target.notes, `Rescheduled: ${reason}`, rescheduleNotes ? `Reschedule notes: ${rescheduleNotes}` : ""].filter(Boolean).join(" · "),
       });
       showToast(saved ? `Appointment rescheduled to ${newDate} at ${newTime}` : "Could not reschedule appointment.");
       if (saved) setRescheduleTarget(null);
@@ -470,7 +471,7 @@ export default function AdminAppointmentsTab({
                     <th>Patient Details</th>
                     <th>Health Concern</th>
                     <th>Status</th>
-                    <th>Payment</th>
+                    {hasFeature("payments_billing") && <th>Payment</th>}
                     <th className="th-actions">Actions</th>
                   </tr>
                 </thead>
@@ -491,9 +492,11 @@ export default function AdminAppointmentsTab({
                         </td>
 
                         <td>
-                          <span className={`mode-pill ${isOnline ? "mode-online" : "mode-offline"}`}>
-                            {isOnline ? "Online Meet" : "In-Clinic"}
-                          </span>
+                          {(!isOnline || hasFeature("online_consultation")) && (
+                            <span className={`mode-pill ${isOnline ? "mode-online" : "mode-offline"}`}>
+                              {isOnline ? "Online Meet" : "In-Clinic"}
+                            </span>
+                          )}
                         </td>
 
                         {isMulti && (
@@ -571,7 +574,7 @@ export default function AdminAppointmentsTab({
                           </select>
                         </td>
 
-                        <td>
+                        {hasFeature("payments_billing") && <td>
                           <div className="cell-payment-wrap">
                             <span className={`payment-pill pill-${appt.paymentStatus || "paid"}`}>
                               {appt.paymentStatus === "paid"
@@ -590,11 +593,11 @@ export default function AdminAppointmentsTab({
                               </button>
                             )}
                           </div>
-                        </td>
+                        </td>}
 
                         <td>
                           <div className="cell-actions-wrap">
-                            <button
+                            {(hasFeature("emr_vitals") || hasFeature("emr_history") || hasFeature("emr_visit_notes") || hasFeature("pathology_workflow")) && <button
                               type="button"
                               className="action-pill action-pill-notes"
                               title="View Patient Details & Clinical Notes"
@@ -602,9 +605,9 @@ export default function AdminAppointmentsTab({
                             >
                               <IconFileText size={13} />
                               <span>Notes</span>
-                            </button>
+                            </button>}
 
-                            <button
+                            {hasFeature("prescriptions_rx") && <button
                               type="button"
                               className="action-pill action-pill-rx"
                               title="Write, print or email prescription (Doctor only)"
@@ -615,7 +618,7 @@ export default function AdminAppointmentsTab({
                             >
                               <IconPill size={13} />
                               <span>Prescription</span>
-                            </button>
+                            </button>}
 
                             <button
                               type="button"
@@ -627,7 +630,7 @@ export default function AdminAppointmentsTab({
                               <span>Reschedule</span>
                             </button>
 
-                            {isOnline && appt.meetLink ? (
+                            {isOnline && appt.meetLink && hasFeature("online_consultation") ? (
                               <a
                                 href={appt.meetLink}
                                 target="_blank"
@@ -638,12 +641,12 @@ export default function AdminAppointmentsTab({
                                 <IconVideo size={13} />
                                 <span>Meet</span>
                               </a>
-                            ) : (
+                            ) : !isOnline ? (
                               <span className="action-pill action-pill-clinic" title="In-Clinic Visit">
                                 <IconBuilding size={13} />
                                 <span>In-Clinic</span>
                               </span>
-                            )}
+                            ) : null}
 
                             <button
                               type="button"

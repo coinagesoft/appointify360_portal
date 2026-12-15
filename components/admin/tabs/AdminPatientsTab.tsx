@@ -10,6 +10,7 @@ import {
 } from "../types";
 import PatientHistoryModal from "../PatientHistoryModal";
 import PrescriptionModal from "../PrescriptionModal";
+import { useEntitlements } from "@/lib/entitlements-context";
 import {
   IconUsers,
   IconArrowRight,
@@ -77,6 +78,7 @@ export default function AdminPatientsTab({
   onUpdatePatient,
   onSavePrescription,
 }: AdminPatientsTabProps) {
+  const { hasFeature } = useEntitlements();
   const [search, setSearch] = useState("");
   const [frequencyFilter, setFrequencyFilter] = useState<FrequencyFilter>("all");
   const [bloodGroupFilter, setBloodGroupFilter] = useState("all");
@@ -369,7 +371,7 @@ export default function AdminPatientsTab({
               <option value="latest">Sort: Latest Visit First</option>
               <option value="oldest">Sort: Oldest Visit First</option>
               <option value="visits">Sort: Most Consultations</option>
-              <option value="balance">Sort: Highest Balance</option>
+              {hasFeature("payments_billing") && <option value="balance">Sort: Highest Balance</option>}
               <option value="name">Sort: Name (A to Z)</option>
               <option value="followup">Sort: Follow-up Date (nearest)</option>
             </select>
@@ -454,7 +456,7 @@ export default function AdminPatientsTab({
                   <th style={{ minWidth: "140px" }}>Consultations</th>
                   <th style={{ minWidth: "160px" }}>Latest Consultation</th>
                   <th style={{ minWidth: "150px" }}>Next Follow-up</th>
-                  <th style={{ minWidth: "130px" }}>Balance</th>
+                  {hasFeature("payments_billing") && <th style={{ minWidth: "130px" }}>Balance</th>}
                   <th style={{ minWidth: "150px", textAlign: "right" }}>Actions</th>
                 </tr>
               </thead>
@@ -538,7 +540,7 @@ export default function AdminPatientsTab({
                       </td>
 
                       {/* Balance */}
-                      <td>
+                      {hasFeature("payments_billing") && <td>
                         <div className="patient-cell-financial">
                           <strong className="spend-amount">
                             ₹{patient.outstandingBalance.toLocaleString("en-IN")}
@@ -547,7 +549,7 @@ export default function AdminPatientsTab({
                             {patient.outstandingBalance > 0 ? "outstanding" : "no dues"}
                           </span>
                         </div>
-                      </td>
+                      </td>}
 
                       {/* Actions Column */}
                       <td style={{ textAlign: "right" }}>
@@ -605,10 +607,10 @@ export default function AdminPatientsTab({
                     <span>Total Consultations:</span>
                     <strong className="visits-highlight">{patient.totalVisits} Visits</strong>
                   </div>
-                  <div className="card-detail-item">
+                  {hasFeature("payments_billing") && <div className="card-detail-item">
                     <span>Balance:</span>
                     <strong className="highlight-green">₹{patient.outstandingBalance.toLocaleString("en-IN")}</strong>
-                  </div>
+                  </div>}
                   <div className="card-detail-item">
                     <span>Latest Visit:</span>
                     <span>{formatReadableDate(patient.lastVisitDate)}</span>
@@ -695,7 +697,7 @@ export default function AdminPatientsTab({
                 </div>
               </div>
 
-              <div className="clinic-status-box" style={{ marginBottom: 18 }}>
+              {hasFeature("emr_history") && <div className="clinic-status-box" style={{ marginBottom: 18 }}>
                 <h4>Active Allergies</h4>
                 {drawerPatient.medicalHistory.allergies.length > 0 ? (
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: 6 }}>
@@ -708,10 +710,10 @@ export default function AdminPatientsTab({
                 ) : (
                   <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>No known drug allergies.</span>
                 )}
-              </div>
+              </div>}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                <button
+              {(hasFeature("emr_vitals") || hasFeature("emr_history") || hasFeature("emr_visit_notes") || hasFeature("pathology_workflow") || hasFeature("prescriptions_rx")) && <div style={{ display: "grid", gridTemplateColumns: hasFeature("prescriptions_rx") && (hasFeature("emr_vitals") || hasFeature("emr_history") || hasFeature("emr_visit_notes") || hasFeature("pathology_workflow")) ? "1fr 1fr" : "1fr", gap: "10px" }}>
+                {(hasFeature("emr_vitals") || hasFeature("emr_history") || hasFeature("emr_visit_notes") || hasFeature("pathology_workflow")) && <button
                   type="button"
                   className="btn-quick-leave"
                   style={{ justifyContent: "center" }}
@@ -721,8 +723,8 @@ export default function AdminPatientsTab({
                   }}
                 >
                   Open Full EMR
-                </button>
-                <button
+                </button>}
+                {hasFeature("prescriptions_rx") && <button
                   type="button"
                   className="btn-reload"
                   style={{ justifyContent: "center" }}
@@ -733,8 +735,8 @@ export default function AdminPatientsTab({
                 >
                   <IconPill size={13} />
                   <span>Write Rx</span>
-                </button>
-              </div>
+                </button>}
+              </div>}
             </div>
           </aside>
         </div>

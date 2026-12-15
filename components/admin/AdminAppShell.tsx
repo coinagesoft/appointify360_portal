@@ -8,13 +8,19 @@ export default function AdminAppShell({
   children,
   clinicName,
   userName,
+  userRole,
 }: {
   children: React.ReactNode;
   clinicName: string;
   userName: string;
+  userRole?: string;
 }) {
   return (
-    <EntitlementsProvider clinicName={clinicName} doctorName={userName}>
+    <EntitlementsProvider
+      clinicName={clinicName}
+      doctorName={userName}
+      userRole={userRole}
+    >
       <Suspense
         fallback={
           <div className="dash-layout">
@@ -29,6 +35,7 @@ export default function AdminAppShell({
           <AdminHeader
             clinicNameOverride={clinicName}
             userNameOverride={userName}
+            userRoleOverride={userRole}
           />
           <main className="admin-main-container">{children}</main>
         </div>
