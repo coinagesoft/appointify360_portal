@@ -20,7 +20,7 @@ const DURATION_OPTIONS = [10, 15, 20, 30, 45, 60];
 const BUFFER_OPTIONS = [0, 5, 10, 15, 20, 30];
 
 /** One colour per place, so timings are easy to tell apart at a glance. */
-const LOC_COLORS = ["#565ACF", "#0f9d76", "#e07a1f", "#c2417a", "#0e88b8", "#7c4dbb"];
+const LOC_COLORS = ["#0060D0", "#0f9d76", "#e07a1f", "#c2417a", "#0e88b8", "#7c4dbb"];
 
 export interface Session {
   start: string; // "HH:MM"
@@ -367,38 +367,38 @@ export default function SlotSettingsCard({ value, onSave }: SlotSettingsCardProp
         .ss-panel { border: 1.5px solid var(--line, #e2e8f0); border-radius: 16px; background: #fff; overflow: hidden; }
         .ss-panel + .ss-panel { margin-top: 18px; }
         .ss-panel-head { padding: 16px 20px; border-bottom: 1px solid var(--line, #e2e8f0); background: linear-gradient(180deg, #fafbff 0%, #f5f6ff 100%); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-        .ss-panel-title { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 16px; font-weight: 800; color: var(--primary-dark, #1F2278); margin: 0; }
-        .ss-panel-title svg { color: var(--primary, #565ACF); flex: none; }
+        .ss-panel-title { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 16px; font-weight: 800; color: var(--primary-dark, #0B1F3A); margin: 0; }
+        .ss-panel-title svg { color: var(--primary, #0060D0); flex: none; }
         .ss-panel-sub { font-size: 13px; color: #64748b; margin: 4px 0 0; }
         .ss-panel-body { padding: 16px 20px 20px; }
 
         .ss-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; }
         .ss-legend-item { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: #475569; }
-        .ss-dot { width: 7px; height: 7px; min-width: 7px; border-radius: 50%; background: var(--loc, #565ACF); flex: none; display: inline-block; }
+        .ss-dot { width: 7px; height: 7px; min-width: 7px; border-radius: 50%; background: var(--loc, #0060D0); flex: none; display: inline-block; }
 
         .ss-day { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 18px; padding: 16px 20px; border-bottom: 1px solid var(--line, #e2e8f0); align-items: start; }
         .ss-day:last-child { border-bottom: none; }
         .ss-day.is-closed { background: #fcfcfe; }
-        .ss-day-name { font-weight: 800; font-size: 15px; color: var(--primary-dark, #1F2278); }
+        .ss-day-name { font-weight: 800; font-size: 15px; color: var(--primary-dark, #0B1F3A); }
         .ss-day-status { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; }
         .ss-day-status.open { background: #e7f8ef; color: #0f7a4c; }
         .ss-day-status.closed { background: #f1f5f9; color: #64748b; }
         .ss-day-body { min-width: 0; }
         .ss-day-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
 
-        .ss-time { display: flex; align-items: stretch; border-radius: 12px; background: color-mix(in srgb, var(--loc, #565ACF) 8%, #fff); border: 1.5px solid color-mix(in srgb, var(--loc, #565ACF) 25%, #fff); overflow: hidden; transition: box-shadow .15s, transform .15s; }
+        .ss-time { display: flex; align-items: stretch; border-radius: 12px; background: color-mix(in srgb, var(--loc, #0060D0) 8%, #fff); border: 1.5px solid color-mix(in srgb, var(--loc, #0060D0) 25%, #fff); overflow: hidden; transition: box-shadow .15s, transform .15s; }
         .ss-time:hover { box-shadow: 0 4px 14px rgba(31, 34, 120, 0.10); transform: translateY(-1px); }
         .ss-time button { border: none; background: transparent; cursor: pointer; font-size: 13.5px; font-family: inherit; }
-        .ss-time-main { flex: 1; min-width: 0; padding: 10px 12px; font-weight: 800; color: var(--primary-dark, #1F2278); text-align: left; line-height: 1.25; }
+        .ss-time-main { flex: 1; min-width: 0; padding: 10px 12px; font-weight: 800; color: var(--primary-dark, #0B1F3A); text-align: left; line-height: 1.25; }
         .ss-time-main small { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-weight: 600; font-size: 12px; color: #64748b; }
-        .ss-time-x { flex: none; width: 36px; color: #b91c1c; font-size: 18px; font-weight: 700; border-left: 1px solid color-mix(in srgb, var(--loc, #565ACF) 20%, #fff) !important; }
+        .ss-time-x { flex: none; width: 36px; color: #b91c1c; font-size: 18px; font-weight: 700; border-left: 1px solid color-mix(in srgb, var(--loc, #0060D0) 20%, #fff) !important; }
         .ss-time-x:hover { background: #fee2e2; }
-        .ss-add-time { min-height: 56px; border: 1.5px dashed #b6bbf0; background: #fafbff; color: var(--primary, #565ACF); border-radius: 12px; padding: 8px 12px; cursor: pointer; font-weight: 800; font-size: 13.5px; font-family: inherit; transition: background .15s, border-color .15s; }
-        .ss-add-time:hover { background: #eef0ff; border-color: var(--primary, #565ACF); }
+        .ss-add-time { min-height: 56px; border: 1.5px dashed #b6bbf0; background: #fafbff; color: var(--primary, #0060D0); border-radius: 12px; padding: 8px 12px; cursor: pointer; font-weight: 800; font-size: 13.5px; font-family: inherit; transition: background .15s, border-color .15s; }
+        .ss-add-time:hover { background: #eef0ff; border-color: var(--primary, #0060D0); }
         .ss-closed { display: flex; align-items: center; font-size: 13.5px; color: #94a3b8; min-height: 56px; }
 
         .ss-form { margin-top: 14px; padding: 16px; border-radius: 14px; background: #f8f9ff; border: 1.5px solid #dde1f8; }
-        .ss-form-title { font-size: 13px; font-weight: 800; color: var(--primary-dark, #1F2278); margin: 0 0 12px; }
+        .ss-form-title { font-size: 13px; font-weight: 800; color: var(--primary-dark, #0B1F3A); margin: 0 0 12px; }
         .ss-form-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
         .ss-field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 700; color: #475569; }
         .ss-field .admin-input { max-width: 150px; }
@@ -406,7 +406,7 @@ export default function SlotSettingsCard({ value, onSave }: SlotSettingsCardProp
         .ss-repeat { margin-top: 14px; font-size: 12.5px; font-weight: 700; color: #475569; }
         .ss-repeat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .ss-chip { padding: 5px 13px; border-radius: 999px; border: 1.5px solid var(--line, #e2e8f0); background: #fff; cursor: pointer; font-size: 12.5px; font-weight: 700; font-family: inherit; }
-        .ss-chip.active { background: var(--primary, #565ACF); border-color: var(--primary, #565ACF); color: #fff; }
+        .ss-chip.active { background: var(--primary, #0060D0); border-color: var(--primary, #0060D0); color: #fff; }
         .ss-form-actions { display: flex; gap: 8px; margin-top: 16px; }
         .ss-form-actions .btn-save-override { padding: 9px 20px; }
         .ss-ghost { padding: 9px 18px; border-radius: 10px; border: 1.5px solid var(--line, #e2e8f0); background: #fff; cursor: pointer; font-weight: 700; font-size: 13.5px; font-family: inherit; }
@@ -414,13 +414,13 @@ export default function SlotSettingsCard({ value, onSave }: SlotSettingsCardProp
 
         .ss-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
         .ss-stat { padding: 14px 6px; border-radius: 14px; text-align: center; background: linear-gradient(180deg, #f5f6ff, #eef0ff); border: 1.5px solid #dde1f8; }
-        .ss-stat strong { display: block; font-family: var(--serif); font-size: 19px; line-height: 1.2; white-space: nowrap; color: var(--primary-dark, #1F2278); }
+        .ss-stat strong { display: block; font-family: var(--serif); font-size: 19px; line-height: 1.2; white-space: nowrap; color: var(--primary-dark, #0B1F3A); }
         .ss-stat span { display: block; margin-top: 5px; font-size: 10.5px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; }
 
         .ss-place-list { display: flex; flex-direction: column; gap: 10px; }
         .ss-place { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 12px; border: 1.5px solid var(--line, #e2e8f0); background: #fff; }
         .ss-place-info { flex: 1; min-width: 0; }
-        .ss-place-name { display: block; font-weight: 800; font-size: 14px; color: var(--primary-dark, #1F2278); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ss-place-name { display: block; font-weight: 800; font-size: 14px; color: var(--primary-dark, #0B1F3A); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .ss-place-meta { display: block; font-size: 12px; color: #64748b; margin-top: 2px; }
         .ss-icon-btn { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: none; background: #f1f5f9; color: #475569; border-radius: 8px; cursor: pointer; }
         .ss-place-actions { display: flex; gap: 6px; flex: none; }

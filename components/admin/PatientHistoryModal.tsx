@@ -101,12 +101,12 @@ function VitalTrendChart({
 }) {
   const points = vitalTrendPoints(records, valueFor);
   return (
-    <div style={{ border: "1px solid #E2E5F8", background: "#fff", borderRadius: "12px", padding: "12px 14px" }}>
+    <div style={{ border: "1px solid #E3F3FF", background: "#fff", borderRadius: "12px", padding: "12px 14px" }}>
       <strong style={{ color: "var(--primary-dark)", fontSize: "13px" }}>{title}</strong>
       {records.length > 0 ? (
         <>
           <svg viewBox="0 0 300 92" role="img" aria-label={`${title} trend`} style={{ display: "block", width: "100%", height: "84px" }}>
-            <line x1="8" y1="76" x2="292" y2="76" stroke="#E2E5F8" />
+            <line x1="8" y1="76" x2="292" y2="76" stroke="#E3F3FF" />
             {records.length > 1 && <polyline points={points} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
             {points.split(" ").map((point, index) => {
               const [cx, cy] = point.split(",");
@@ -535,7 +535,7 @@ export default function PatientHistoryModal({
           style={{
             padding: "14px 24px",
             background: "#FAFBFF",
-            borderBottom: "1px solid #E2E5F8",
+            borderBottom: "1px solid #E3F3FF",
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
             gap: "10px",
@@ -606,7 +606,7 @@ export default function PatientHistoryModal({
           style={{
             display: "flex",
             gap: "4px",
-            borderBottom: "1px solid #E2E5F8",
+            borderBottom: "1px solid #E3F3FF",
             padding: "0 24px",
             background: "#ffffff",
             overflowX: "auto",
@@ -640,7 +640,7 @@ export default function PatientHistoryModal({
                     fontSize: "10px",
                     padding: "1px 6px",
                     borderRadius: "10px",
-                    background: selectedTab === tab.id ? "#EEF0FF" : "#F3F4FF",
+                    background: selectedTab === tab.id ? "#E3F3FF" : "#F3F4FF",
                     color: selectedTab === tab.id ? "var(--primary)" : "var(--muted)",
                   }}
                 >
@@ -685,7 +685,7 @@ export default function PatientHistoryModal({
                     padding: "16px",
                     borderRadius: "12px",
                     background: "#F8F9FF",
-                    border: "1px solid #D8DCFA",
+                    border: "1px solid #D6E5F0",
                     marginBottom: "20px",
                   }}
                 >
@@ -745,7 +745,7 @@ export default function PatientHistoryModal({
               )}
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "12px", marginBottom: "20px" }}>
-                <VitalTrendChart records={patient.vitalsHistory} title="Systolic Blood Pressure" unit="mmHg" valueFor={(record) => record.bpSystolic} color="#565ACF" />
+                <VitalTrendChart records={patient.vitalsHistory} title="Systolic Blood Pressure" unit="mmHg" valueFor={(record) => record.bpSystolic} color="#0060D0" />
                 <VitalTrendChart records={patient.vitalsHistory} title="Pulse" unit="bpm" valueFor={(record) => record.pulse} color="#0891B2" />
                 <VitalTrendChart records={patient.vitalsHistory} title="Weight" unit="kg" valueFor={(record) => record.weightKg} color="#059669" />
                 <VitalTrendChart records={patient.vitalsHistory} title="BMI" unit="kg/m²" valueFor={(record) => record.bmi} color="#D97706" />
@@ -754,7 +754,7 @@ export default function PatientHistoryModal({
               {/* Vitals Cards Grid */}
               {latestVitals && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px", marginBottom: "20px" }}>
-                  <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "14px" }}>
+                  <div style={{ background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: "12px", padding: "14px" }}>
                     <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase" }}>Blood Pressure</span>
                     <strong style={{ fontSize: "20px", display: "block", color: "var(--primary-dark)", margin: "4px 0" }}>
                       {latestVitals.bpSystolic}/{latestVitals.bpDiastolic}
@@ -764,7 +764,7 @@ export default function PatientHistoryModal({
                     </span>
                   </div>
 
-                  <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "14px" }}>
+                  <div style={{ background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: "12px", padding: "14px" }}>
                     <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase" }}>Pulse Rate</span>
                     <strong style={{ fontSize: "20px", display: "block", color: "var(--primary-dark)", margin: "4px 0" }}>
                       {latestVitals.pulse} <small style={{ fontSize: "12px" }}>bpm</small>
@@ -772,7 +772,7 @@ export default function PatientHistoryModal({
                     <span style={{ fontSize: "11px", color: "var(--muted)", fontWeight: 700 }}>Recorded</span>
                   </div>
 
-                  <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "14px" }}>
+                  <div style={{ background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: "12px", padding: "14px" }}>
                     <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase" }}>SpO2 Oxygen</span>
                     <strong style={{ fontSize: "20px", display: "block", color: "var(--primary-dark)", margin: "4px 0" }}>
                       {latestVitals.spO2}%
@@ -780,7 +780,7 @@ export default function PatientHistoryModal({
                     <span style={{ fontSize: "11px", color: "var(--muted)", fontWeight: 700 }}>Recorded</span>
                   </div>
 
-                  <div style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "14px" }}>
+                  <div style={{ background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: "12px", padding: "14px" }}>
                     <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase" }}>Body Mass Index</span>
                     <strong style={{ fontSize: "20px", display: "block", color: "var(--primary-dark)", margin: "4px 0" }}>
                       {latestVitals.bmi} <small style={{ fontSize: "12px" }}>kg/m²</small>
@@ -929,7 +929,7 @@ export default function PatientHistoryModal({
                     ["Family Medical History", patient.medicalHistory.familyHistory],
                     ["Lifestyle Habits", patient.medicalHistory.lifestyleHabits],
                   ] as const).map(([heading, items]) => (
-                    <div key={heading} style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "16px" }}>
+                    <div key={heading} style={{ background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: "12px", padding: "16px" }}>
                       <h4 style={{ margin: "0 0 10px", fontSize: "14px", color: "var(--primary-dark)" }}>{heading}</h4>
                       {items.length > 0 ? (
                         <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", color: "var(--ink)" }}>
@@ -969,7 +969,7 @@ export default function PatientHistoryModal({
                     padding: "16px",
                     borderRadius: "12px",
                     background: "#F8F9FF",
-                    border: "1px solid #D8DCFA",
+                    border: "1px solid #D6E5F0",
                     marginBottom: "20px",
                   }}
                 >
@@ -1106,7 +1106,7 @@ export default function PatientHistoryModal({
                     className="patient-history-note-card"
                     style={{
                       background: "#FAFBFF",
-                      border: "1px solid #E2E5F8",
+                      border: "1px solid #E3F3FF",
                       borderRadius: "12px",
                       padding: "16px 20px",
                     }}
@@ -1161,7 +1161,7 @@ export default function PatientHistoryModal({
                         </summary>
                         <div style={{ display: "grid", gap: "8px", marginTop: "8px" }}>
                           {note.amendments.map((amendment, index) => (
-                            <div key={`${note.id}-amendment-${index}`} style={{ background: "#fff", border: "1px solid #E2E5F8", borderRadius: "8px", padding: "10px" }}>
+                            <div key={`${note.id}-amendment-${index}`} style={{ background: "#fff", border: "1px solid #E3F3FF", borderRadius: "8px", padding: "10px" }}>
                               <strong>{amendment.date} · {amendment.doctorName}</strong>
                               <div>Reason: {amendment.reason}</div>
                               <div>Prior diagnosis: {amendment.previousVersion.differentialDiagnosis}</div>
@@ -1185,7 +1185,7 @@ export default function PatientHistoryModal({
               {patientAppointments.map((appointment) => {
                 const visitNotes = notesForAppointment(appointment);
                 return (
-                <div key={appointment.id} className="patient-history-visit" style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "14px 18px" }}>
+                <div key={appointment.id} className="patient-history-visit" style={{ background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: "12px", padding: "14px 18px" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <strong>{displayDate(appointment.date)}{appointment.time ? ` · ${appointment.time}` : ""}</strong>
                     <span className={`status-badge patient-history-visit-status ${appointment.status}`}>{appointment.status}</span>
@@ -1231,7 +1231,7 @@ export default function PatientHistoryModal({
                 <p className="admin-empty-state">No pathology samples are recorded for this patient.</p>
               )}
               {patientSamples.map((sample) => (
-                <div key={sample.id} style={{ background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: "12px", padding: "16px", marginBottom: "12px" }}>
+                <div key={sample.id} style={{ background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: "12px", padding: "16px", marginBottom: "12px" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <div>
                       <strong>{sample.id}: {sample.testName}</strong>
@@ -1242,7 +1242,7 @@ export default function PatientHistoryModal({
                     <span className="status-badge">{sample.turnaroundStatus}</span>
                   </div>
                   {sample.resultSummary && (
-                    <div style={{ marginTop: "10px", fontSize: "12.5px", background: "#fff", padding: "10px", borderRadius: "8px", border: "1px solid #E2E5F8" }}>
+                    <div style={{ marginTop: "10px", fontSize: "12.5px", background: "#fff", padding: "10px", borderRadius: "8px", border: "1px solid #E3F3FF" }}>
                       <strong>Findings: </strong>{sample.resultSummary}
                     </div>
                   )}

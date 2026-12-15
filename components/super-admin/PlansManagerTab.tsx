@@ -610,7 +610,7 @@ export default function PlansManagerTab({ plans, onSavePlans }: PlansManagerTabP
                 <label style={{ fontSize: 13, fontWeight: 700, color: "var(--primary-dark)", display: "block", marginBottom: 8 }}>
                   Select Existing Features for this Plan
                 </label>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, maxHeight: 220, overflowY: "auto", padding: 12, background: "#FAFBFF", border: "1px solid #E2E5F8", borderRadius: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, maxHeight: 220, overflowY: "auto", padding: 12, background: "#FAFBFF", border: "1px solid #E3F3FF", borderRadius: 10 }}>
                   {EXISTING_FEATURES.map((ef) => {
                     const checked = newPlanFeatures.includes(ef.key);
                     return (

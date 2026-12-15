@@ -208,7 +208,7 @@ export default function AdminBookAppointmentModal({
                   padding: "10px 14px",
                   borderRadius: "8px",
                   background: "#F8F9FF",
-                  border: "1px solid #D8DCFA",
+                  border: "1px solid #D6E5F0",
                   fontSize: "13.5px",
                   color: "var(--primary-dark)",
                   fontWeight: 600,

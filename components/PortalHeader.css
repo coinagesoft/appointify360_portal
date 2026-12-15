@@ -3,17 +3,17 @@
   position: relative; max-width: 1180px; margin: 0 auto;
   display: flex; align-items: center; justify-content: space-between; gap: 24px;
   padding: 10px 12px 10px 14px; background: #fff;
-  border: 1px solid #DCEBFA; border-radius: 20px;
+  border: 1px solid var(--line); border-radius: 16px;
   transition: box-shadow .2s;
 }
-.a360-header.is-scrolled .a360-bar { box-shadow: 0 12px 32px rgba(0, 88, 200, .12); }
+.a360-header.is-scrolled .a360-bar { box-shadow: var(--shadow-soft); }
 
-.a360-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #06245C; }
+.a360-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #0B1F3A; }
 .a360-mark { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 44px; height: 44px; overflow: hidden; }
 .a360-mark img { width: 68px; height: 68px; max-width: none; flex-shrink: 0; }
 .a360-name { display: flex; flex-direction: column; line-height: 1.2; }
 .a360-name strong { font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; }
-.a360-name em { font-style: normal; color: #0069D9; }
+.a360-name em { font-style: normal; color: #0060D0; }
 .a360-name small { font-size: .74rem; color: #566A8C; }
 
 .a360-nav { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 28px; }
@@ -22,18 +22,18 @@
   display: block; padding: 9px 16px; border-radius: 10px;
   color: #33486B; font-weight: 600; font-size: .95rem; text-decoration: none;
 }
-.a360-nav ul a:hover, .a360-login:hover { background: #F0F7FE; color: #06245C; }
-.a360-nav ul a[aria-current="page"] { background: #E3F6FF; color: #0069D9; }
+.a360-nav ul a:hover, .a360-login:hover { background: var(--primary-light); color: var(--primary-dark); }
+.a360-nav ul a[aria-current="page"] { background: var(--primary-light); color: var(--primary); }
 .a360-actions { display: flex; align-items: center; gap: 8px; }
 .a360-cta {
-  padding: 11px 20px; border-radius: 12px; background: linear-gradient(135deg, #0075E0, #0052BD); color: #fff;
+  padding: 11px 20px; border-radius: 10px; background: var(--brand-gradient); color: #fff;
   font-weight: 700; font-size: .95rem; text-decoration: none; white-space: nowrap;
 }
-.a360-cta:hover { background: #0049A8; }
-.a360-header a:focus-visible, .a360-toggle:focus-visible { outline: 3px solid #00AEFF; outline-offset: 2px; }
+.a360-cta:hover { filter: brightness(.96); }
+.a360-header a:focus-visible, .a360-toggle:focus-visible { outline: 3px solid #00B4FF; outline-offset: 2px; }
 
-.a360-toggle { display: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: #F0F7FE; cursor: pointer; }
-.a360-toggle span { display: block; width: 20px; height: 2px; margin: 5px auto; background: #06245C; transition: transform .2s; }
+.a360-toggle { display: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: var(--primary-light); cursor: pointer; }
+.a360-toggle span { display: block; width: 20px; height: 2px; margin: 5px auto; background: #0B1F3A; transition: transform .2s; }
 .a360-toggle[aria-expanded="true"] span:first-child { transform: translateY(3.5px) rotate(45deg); }
 .a360-toggle[aria-expanded="true"] span:last-child { transform: translateY(-3.5px) rotate(-45deg); }
 
@@ -42,20 +42,21 @@
   .a360-nav {
     display: none; position: absolute; top: calc(100% + 8px); left: 0; right: 0;
     flex-direction: column; align-items: stretch; gap: 12px; padding: 14px;
-    background: #fff; border: 1px solid #DCEBFA; border-radius: 18px;
-    box-shadow: 0 16px 40px rgba(0, 88, 200, .14);
+    background: #fff; border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow-card);
   }
   .a360-nav.is-open { display: flex; }
   .a360-nav ul { flex-direction: column; margin: 0; }
   .a360-actions { flex-direction: column; align-items: stretch; text-align: center; }
 }
 
-/* Neutral theme: blue only on the button */
-.a360-brand, .a360-name em, .a360-nav ul a:hover, .a360-login:hover { color: #111827; }
-.a360-name small, .a360-nav ul a, .a360-login { color: #4B5563; }
-.a360-bar, .a360-nav { border-color: #E5E7EB; }
-.a360-nav ul a:hover, .a360-login:hover, .a360-toggle { background: #F3F4F6; }
-.a360-nav ul a[aria-current="page"] { background: #F3F4F6; color: #111827; }
-.a360-toggle span { background: #111827; }
-.a360-cta { background: #0069D9; }
-.a360-cta:hover { background: #0055B3; }
+/* Keep the portal header aligned with the shared Appointify brand palette. */
+.a360-brand { color: var(--primary-dark); }
+.a360-name em { color: var(--primary); }
+.a360-name small { color: var(--muted); }
+.a360-nav ul a, .a360-login { color: var(--ink); }
+.a360-nav ul a:hover, .a360-login:hover, .a360-toggle { background: var(--primary-light); color: var(--primary-dark); }
+.a360-nav ul a[aria-current="page"] { background: var(--primary-light); color: var(--primary); }
+.a360-bar, .a360-nav { border-color: var(--line); }
+.a360-toggle span { background: var(--primary-dark); }
+.a360-cta { background: var(--brand-gradient); }

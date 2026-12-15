@@ -539,7 +539,7 @@ export default function ClientsManagerTab({
               <div
                 style={{
                   background: "#F6F7FF",
-                  border: "1.5px solid #D8DCFA",
+                  border: "1.5px solid #D6E5F0",
                   borderRadius: "14px",
                   padding: "16px 18px",
                   marginTop: 6,
@@ -654,7 +654,7 @@ export default function ClientsManagerTab({
                 </strong>
                 <div
                   style={{
-                    background: "#1F2278",
+                    background: "#0B1F3A",
                     color: "#FFFFFF",
                     padding: "12px 14px",
                     borderRadius: 10,

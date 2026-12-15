@@ -222,7 +222,7 @@ export default function RevenueChart({
 
             {/* Tomorrow Onwards / Future Gradient */}
             <linearGradient id="futureBarGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#0EA5E9" />
+              <stop offset="0%" stopColor="#00B4FF" />
               <stop offset="100%" stopColor="#7DD3FC" stopOpacity="0.85" />
             </linearGradient>
           </defs>
@@ -314,7 +314,7 @@ export default function RevenueChart({
                     textAnchor="middle"
                     fontSize="10.5"
                     fontWeight="700"
-                    fill={item.isToday ? '#EA580C' : item.isFuture ? '#0284c7' : 'var(--primary)'}
+                    fill={item.isToday ? '#00B4FF' : item.isFuture ? '#0284c7' : 'var(--primary)'}
                   >
                     ₹{item.value >= 1000 ? `${(item.value / 1000).toFixed(1)}k` : item.value}
                   </text>
@@ -342,7 +342,7 @@ export default function RevenueChart({
                       fontSize="11"
                       fill={
                         item.isToday
-                          ? '#EA580C'
+                          ? '#00B4FF'
                           : isHovered
                           ? 'var(--primary)'
                           : item.isFuture
@@ -360,7 +360,7 @@ export default function RevenueChart({
                       fontSize="9"
                       fill={
                         item.isToday
-                          ? '#EA580C'
+                          ? '#00B4FF'
                           : isHovered
                           ? 'var(--primary)'
                           : '#94a3b8'

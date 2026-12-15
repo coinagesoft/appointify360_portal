@@ -2,13 +2,13 @@
    so it wins over the inline <style> blocks without touching any logic. */
 
 .rx2 {
-  --blue: #0b63ce;
-  --blue-dark: #094fa6;
-  --tint: #eef5fd;
-  --ink: #102a43;
-  --muted: #627d98;
-  --line: #dde5ee;
-  --bg: #f5f7fa;
+  --blue: #0060D0;
+  --blue-dark: #004FB3;
+  --tint: #E3F3FF;
+  --ink: #0B1F3A;
+  --muted: #667B8F;
+  --line: #D6E5F0;
+  --bg: #F7FBFF;
 }
 
 .rx2 .drawer-header { padding-top: 14px; padding-bottom: 14px; }

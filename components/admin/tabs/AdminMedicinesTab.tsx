@@ -734,7 +734,7 @@ export default function AdminMedicinesTab({
             type="button"
             className="btn-reload"
             onClick={() => setIsCategoryModalOpen(true)}
-            style={{ background: "#F5F3FF", borderColor: "#DDD6FE", color: "#6D28D9" }}
+            style={{ background: "#E3F3FF", borderColor: "#D6E5F0", color: "#0060D0" }}
             title="Manage Categories: Add manually, edit, delete, or import from a spreadsheet"
           >
             <TagIcon size={14} />
@@ -761,7 +761,7 @@ export default function AdminMedicinesTab({
               type="button"
               className="btn-reload"
               onClick={() => setIsSampleDropdownOpen(!isSampleDropdownOpen)}
-              style={{ background: "#EFF6FF", borderColor: "#BFDBFE", color: "#1D4ED8" }}
+              style={{ background: "#EFF6FF", borderColor: "#BFDBFE", color: "#0060D0" }}
               title="Download sample CSV templates with guidance on what to put"
             >
               <SheetIcon size={14} />
@@ -872,7 +872,7 @@ export default function AdminMedicinesTab({
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-icon-box" style={{ background: "linear-gradient(135deg, #F5F3FF 0%, #EDE9FE 100%)", color: "#7C3AED" }}>
+          <div className="kpi-icon-box" style={{ background: "linear-gradient(135deg, #E3F3FF 0%, #E3F3FF 100%)", color: "#0060D0" }}>
             <TagIcon size={22} />
           </div>
           <div className="kpi-info">
@@ -962,9 +962,9 @@ export default function AdminMedicinesTab({
                 height: "42px",
                 padding: "0 12px",
                 borderRadius: "10px",
-                background: "#F5F3FF",
-                border: "1px solid #DDD6FE",
-                color: "#6D28D9",
+                background: "#E3F3FF",
+                border: "1px solid #D6E5F0",
+                color: "#0060D0",
                 fontSize: "12px",
                 fontWeight: 600,
                 cursor: "pointer",
@@ -1075,7 +1075,7 @@ export default function AdminMedicinesTab({
                         )}
                       </td>
                       <td>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", padding: "3px 9px", borderRadius: "12px", background: "#F5F3FF", color: "#7C3AED", fontSize: "12px", fontWeight: 600 }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", padding: "3px 9px", borderRadius: "12px", background: "#E3F3FF", color: "#0060D0", fontSize: "12px", fontWeight: 600 }}>
                           <TagIcon size={11} />
                           {med.category || "General"}
                         </span>
@@ -1161,7 +1161,7 @@ export default function AdminMedicinesTab({
           <aside className="admin-drawer-panel" style={{ width: "min(640px, 100vw)" }} onClick={(e) => e.stopPropagation()}>
             <header className="drawer-header">
               <div className="drawer-title-wrap">
-                <span className="drawer-icon-badge" style={{ background: "#F5F3FF", color: "#7C3AED" }}>
+                <span className="drawer-icon-badge" style={{ background: "#E3F3FF", color: "#0060D0" }}>
                   <TagIcon size={22} />
                 </span>
                 <div>
@@ -1192,7 +1192,7 @@ export default function AdminMedicinesTab({
                   <button
                     type="button"
                     onClick={handleDownloadCategoryTemplate}
-                    style={{ display: "inline-flex", alignItems: "center", gap: "5px", padding: "6px 12px", borderRadius: "8px", background: "#EFF6FF", border: "1px solid #BFDBFE", color: "#1D4ED8", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}
+                    style={{ display: "inline-flex", alignItems: "center", gap: "5px", padding: "6px 12px", borderRadius: "8px", background: "#EFF6FF", border: "1px solid #BFDBFE", color: "#0060D0", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}
                   >
                     <DownloadIcon size={13} />
                     <span>Download Sample Template</span>
@@ -1201,7 +1201,7 @@ export default function AdminMedicinesTab({
                 <span style={{ fontSize: "12px", color: "#64748B", fontWeight: 600 }}>{categories.length} Categories Saved</span>
               </div>
 
-              <div style={{ background: "#FFFFFF", border: categoryForm.id ? "2px solid #7C3AED" : "1px solid #E2E8F0", borderRadius: "12px", padding: "16px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+              <div style={{ background: "#FFFFFF", border: categoryForm.id ? "2px solid #0060D0" : "1px solid #E2E8F0", borderRadius: "12px", padding: "16px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
                   <strong style={{ fontSize: "13.5px", color: "var(--ink)" }}>
                     {categoryForm.id ? "✏️ Edit / Rename Category" : "➕ Add Category Manually"}
@@ -1243,7 +1243,7 @@ export default function AdminMedicinesTab({
                         Cancel
                       </button>
                     )}
-                    <button type="submit" className="rx-btn rx-btn-primary" style={{ height: "36px", padding: "0 16px", fontSize: "12.5px", background: "#7C3AED", borderColor: "#6D28D9" }}>
+                    <button type="submit" className="rx-btn rx-btn-primary" style={{ height: "36px", padding: "0 16px", fontSize: "12.5px", background: "#0060D0", borderColor: "#0060D0" }}>
                       {categoryForm.id ? "Save Changes" : "+ Add Category"}
                     </button>
                   </div>
@@ -1326,7 +1326,7 @@ export default function AdminMedicinesTab({
           <aside className="admin-drawer-panel" style={{ width: "min(580px, 100vw)" }} onClick={(e) => e.stopPropagation()}>
             <header className="drawer-header">
               <div className="drawer-title-wrap">
-                <span className="drawer-icon-badge" style={{ background: "#EEF0FF", color: "var(--primary)" }}>
+                <span className="drawer-icon-badge" style={{ background: "#E3F3FF", color: "var(--primary)" }}>
                   <BottleIcon size={22} />
                 </span>
                 <div>
@@ -1480,7 +1480,7 @@ export default function AdminMedicinesTab({
               <button
                 type="button"
                 onClick={() => setImportTab("categories")}
-                style={{ padding: "10px 16px", border: "none", background: "none", borderBottom: importTab === "categories" ? "2.5px solid #7C3AED" : "2.5px solid transparent", color: importTab === "categories" ? "#7C3AED" : "#64748B", fontWeight: importTab === "categories" ? 700 : 500, fontSize: "13.5px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+                style={{ padding: "10px 16px", border: "none", background: "none", borderBottom: importTab === "categories" ? "2.5px solid #0060D0" : "2.5px solid transparent", color: importTab === "categories" ? "#0060D0" : "#64748B", fontWeight: importTab === "categories" ? 700 : 500, fontSize: "13.5px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
               >
                 <TagIcon size={16} />
                 <span>Import Categories</span>
@@ -1495,7 +1495,7 @@ export default function AdminMedicinesTab({
                       Supported CSV Columns for Medicines:
                     </div>
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", margin: "6px 0" }}>
-                      <code style={{ background: "#EEF2FF", padding: "2px 6px", borderRadius: "4px", color: "#4338CA" }}>Medicine Name *</code>
+                      <code style={{ background: "#EEF2FF", padding: "2px 6px", borderRadius: "4px", color: "#0060D0" }}>Medicine Name *</code>
                       <code style={{ background: "#F1F5F9", padding: "2px 6px", borderRadius: "4px" }}>Potency</code>
                       <code style={{ background: "#F1F5F9", padding: "2px 6px", borderRadius: "4px" }}>Form</code>
                       <code style={{ background: "#F1F5F9", padding: "2px 6px", borderRadius: "4px" }}>Category</code>
@@ -1519,7 +1519,7 @@ export default function AdminMedicinesTab({
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <input ref={fileInputRef} type="file" accept=".csv" onChange={handleMedicineFileChange} style={{ display: "none" }} />
-                    <div style={{ width: "46px", height: "46px", borderRadius: "12px", background: "#EEF0FF", color: "var(--primary)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px auto" }}>
+                    <div style={{ width: "46px", height: "46px", borderRadius: "12px", background: "#E3F3FF", color: "var(--primary)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px auto" }}>
                       <IconUpload size={22} />
                     </div>
                     <h4 style={{ margin: "0 0 5px 0", fontSize: "15px", color: "var(--ink)" }}>
@@ -1582,20 +1582,20 @@ export default function AdminMedicinesTab({
 
               {importTab === "categories" && (
                 <>
-                  <div style={{ padding: "14px 18px", background: "#F5F3FF", borderRadius: "12px", border: "1px solid #DDD6FE", fontSize: "13px", color: "#4C1D95", lineHeight: "1.5" }}>
-                    <div style={{ fontWeight: 700, color: "#6D28D9", marginBottom: "4px" }}>
+                  <div style={{ padding: "14px 18px", background: "#E3F3FF", borderRadius: "12px", border: "1px solid #D6E5F0", fontSize: "13px", color: "#0B1F3A", lineHeight: "1.5" }}>
+                    <div style={{ fontWeight: 700, color: "#0060D0", marginBottom: "4px" }}>
                       Supported CSV Columns for Categories:
                     </div>
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", margin: "6px 0" }}>
-                      <code style={{ background: "#EDE9FE", padding: "2px 6px", borderRadius: "4px", color: "#6D28D9" }}>Category Name *</code>
-                      <code style={{ background: "#FFFFFF", padding: "2px 6px", borderRadius: "4px", border: "1px solid #DDD6FE" }}>Description / Key Focus</code>
+                      <code style={{ background: "#E3F3FF", padding: "2px 6px", borderRadius: "4px", color: "#0060D0" }}>Category Name *</code>
+                      <code style={{ background: "#FFFFFF", padding: "2px 6px", borderRadius: "4px", border: "1px solid #D6E5F0" }}>Description / Key Focus</code>
                     </div>
                     <div>Upload clinical groups like &quot;Piles &amp; Haemorrhoids&quot;, &quot;Fissure &amp; Fistula&quot;, &quot;Constipation&quot;, etc.</div>
                     <div style={{ marginTop: "10px" }}>
                       <button
                         type="button"
                         onClick={handleDownloadCategoryTemplate}
-                        style={{ background: "none", border: "none", color: "#6D28D9", fontWeight: 700, cursor: "pointer", padding: 0, textDecoration: "underline", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                        style={{ background: "none", border: "none", color: "#0060D0", fontWeight: 700, cursor: "pointer", padding: 0, textDecoration: "underline", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "4px" }}
                       >
                         <DownloadIcon size={13} />
                         <span>Download Sample Categories CSV Template (.csv)</span>
@@ -1608,7 +1608,7 @@ export default function AdminMedicinesTab({
                     onClick={() => categoryFileInputRef.current?.click()}
                   >
                     <input ref={categoryFileInputRef} type="file" accept=".csv" onChange={handleCategoryFileChange} style={{ display: "none" }} />
-                    <div style={{ width: "46px", height: "46px", borderRadius: "12px", background: "#EDE9FE", color: "#6D28D9", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px auto" }}>
+                    <div style={{ width: "46px", height: "46px", borderRadius: "12px", background: "#E3F3FF", color: "#0060D0", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px auto" }}>
                       <TagIcon size={22} />
                     </div>
                     <h4 style={{ margin: "0 0 5px 0", fontSize: "15px", color: "var(--ink)" }}>
@@ -1620,7 +1620,7 @@ export default function AdminMedicinesTab({
                   {importCategoryRows.length > 0 && (
                     <div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                        <span style={{ fontSize: "13px", fontWeight: 700, color: "#6D28D9" }}>
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "#0060D0" }}>
                           Preview: {importCategoryRows.length} Categories Detected
                         </span>
                         <button
@@ -1665,7 +1665,7 @@ export default function AdminMedicinesTab({
                       className="rx-btn rx-btn-primary"
                       disabled={importCategoryRows.length === 0}
                       onClick={handleCommitCategoryImport}
-                      style={{ background: "#7C3AED", borderColor: "#6D28D9" }}
+                      style={{ background: "#0060D0", borderColor: "#0060D0" }}
                     >
                       {`Import ${importCategoryRows.length} Categories`}
                     </button>

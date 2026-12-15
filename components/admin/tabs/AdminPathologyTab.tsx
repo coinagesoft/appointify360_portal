@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import "../pathology-tab.css";
+import React, { useEffect, useMemo, useState } from "react";
 import { PathologySample } from "../types";
 import { useEntitlements } from "@/lib/entitlements-context";
 import UpgradeBanner from "../UpgradeBanner";
@@ -14,14 +15,38 @@ import {
   IconDownload,
 } from "../AdminIcons";
 
+/* ---------- helpers ---------- */
+
+function todayInClinic() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+}
+
 function isSampleOverdue(sample: PathologySample) {
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const today = todayInClinic();
   return (
     sample.isOverdue ||
     sample.turnaroundStatus === "Overdue" ||
     (sample.turnaroundStatus !== "Report Ready" && Boolean(sample.expectedDate) && sample.expectedDate < today)
   );
 }
+
+function formatDate(value?: string) {
+  if (!value) return "";
+  const parsed = new Date(`${value.slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(parsed);
+}
+
+function badgeClass(sample: PathologySample) {
+  if (sample.turnaroundStatus === "Report Ready") return "ready";
+  if (isSampleOverdue(sample)) return "overdue";
+  if (sample.turnaroundStatus === "Collected") return "collected";
+  if (sample.turnaroundStatus === "In Lab") return "lab";
+  return "";
+}
+
+/* ---------- component ---------- */
 
 interface AdminPathologyTabProps {
   samples: PathologySample[];
@@ -45,6 +70,7 @@ export default function AdminPathologyTab({
   const [reportTarget, setReportTarget] = useState<PathologySample | null>(null);
   const [toastMessage, setToastMessage] = useState("");
   const [toastIsError, setToastIsError] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
@@ -62,8 +88,27 @@ export default function AdminPathologyTab({
   function showToast(msg: string, isError = false) {
     setToastMessage(msg);
     setToastIsError(isError);
-    setTimeout(() => setToastMessage(""), 2800);
   }
+
+  // Toast disappears by itself
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(""), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  // Esc closes whichever dialog is open
+  useEffect(() => {
+    if (!showAddModal && !resultTarget && !reportTarget) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setShowAddModal(false);
+      setResultTarget(null);
+      setReportTarget(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAddModal, resultTarget, reportTarget]);
 
   const stats = useMemo(() => {
     return {
@@ -97,9 +142,18 @@ export default function AdminPathologyTab({
     });
   }, [samples, search, statusFilter]);
 
+  const filterChips: { value: string; label: string; count: number }[] = [
+    { value: "all", label: "All", count: stats.total },
+    { value: "Ordered", label: "Ordered", count: stats.ordered },
+    { value: "Collected", label: "Collected", count: stats.collected },
+    { value: "In Lab", label: "In Lab", count: stats.inLab },
+    { value: "Report Ready", label: "Report Ready", count: stats.reportReady },
+    { value: "overdue", label: "Overdue", count: stats.overdue },
+  ];
+
   async function handleCreateSample(e: React.FormEvent) {
     e.preventDefault();
-    if (!patientName.trim() || !testName || !sampleType) return;
+    if (!patientName.trim() || !testName || !sampleType || saving) return;
 
     const newSample: PathologySample = {
       id: "",
@@ -116,27 +170,32 @@ export default function AdminPathologyTab({
       isOverdue: false,
     };
 
-    const saved = await onAddSample(newSample);
-    if (!saved) {
-      showToast("Could not save lab requisition. Check the API error and try again.", true);
-      return;
+    setSaving(true);
+    try {
+      const saved = await onAddSample(newSample);
+      if (!saved) {
+        showToast("Could not save lab requisition. Check the API error and try again.", true);
+        return;
+      }
+      setShowAddModal(false);
+      showToast(`Lab requisition created for ${newSample.patientName}`);
+      setPatientName("");
+      setPatientPhone("");
+      setPatientAge("");
+      setPatientGender("Not recorded");
+      setTestName("");
+      setSampleType("");
+      setOrderedBy("");
+      setCollectionDate("");
+      setExpectedDate("");
+    } finally {
+      setSaving(false);
     }
-    setShowAddModal(false);
-    showToast(`Lab requisition created for ${newSample.patientName}`);
-    setPatientName("");
-    setPatientPhone("");
-    setPatientAge("");
-    setPatientGender("Not recorded");
-    setTestName("");
-    setSampleType("");
-    setOrderedBy("");
-    setCollectionDate("");
-    setExpectedDate("");
   }
 
   async function handleSaveResult(e: React.FormEvent) {
     e.preventDefault();
-    if (!resultTarget) return;
+    if (!resultTarget || saving) return;
 
     const updated: PathologySample = {
       ...resultTarget,
@@ -147,19 +206,24 @@ export default function AdminPathologyTab({
       reportDate: new Date().toISOString(),
     };
 
-    const saved = await onUpdateSample(updated);
-    if (!saved) {
-      showToast("Could not save test results. Check the API error and try again.", true);
-      return;
+    setSaving(true);
+    try {
+      const saved = await onUpdateSample(updated);
+      if (!saved) {
+        showToast("Could not save test results. Check the API error and try again.", true);
+        return;
+      }
+      setResultTarget(null);
+      showToast(`Test results recorded for ${updated.patientName}`);
+    } finally {
+      setSaving(false);
     }
-    setResultTarget(null);
-    showToast(`Test results recorded for ${updated.patientName}`);
   }
 
   async function handleMarkCollected(sample: PathologySample) {
     const updated = {
       ...sample,
-      collectionDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
+      collectionDate: todayInClinic(),
       turnaroundStatus: "Collected" as const,
     };
     if (await onUpdateSample(updated)) {
@@ -169,20 +233,23 @@ export default function AdminPathologyTab({
     }
   }
 
+  function printReport() {
+    window.setTimeout(() => window.print(), 100);
+  }
+
   const isFullPlan = canAccess("pathology");
 
   return (
-    <div className="tab-pane-fade">
-      {/* Header Row */}
-      <div className="directory-header-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16, marginBottom: 20 }}>
+    <div className="tab-pane-fade pt">
+      {/* ===== Header ===== */}
+      <div className="pt-head">
         <div>
-          <h3 className="section-title">Pathology &amp; Biopsy Lab Workflow</h3>
-          <p className="section-subtitle">
-            Track specimen collection, lab turnaround SLAs, overdue alerts, and diagnostic reports.
+          <h3 className="pt-title">Pathology &amp; Biopsy Lab Workflow</h3>
+          <p className="pt-sub">
+            Track specimen collection, lab turnaround, overdue alerts, and diagnostic reports.
           </p>
         </div>
-
-        <button type="button" className="btn-quick-leave" onClick={() => setShowAddModal(true)}>
+        <button type="button" className="pt-btn pt-btn-primary" onClick={() => setShowAddModal(true)}>
           <IconPlus size={15} />
           <span>Order Lab Test</span>
         </button>
@@ -196,106 +263,97 @@ export default function AdminPathologyTab({
         />
       )}
 
-      {/* 5 Turnaround KPI Cards */}
-      <div className="admin-kpi-grid" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
-        <div className="kpi-card">
-          <div className="kpi-icon-box"><IconMicroscope size={20} /></div>
-          <div className="kpi-info">
-            <span className="kpi-label">Total Tests</span>
-            <strong className="kpi-value">{stats.total}</strong>
-            <span className="kpi-meta">All orders</span>
+      {/* ===== KPI cards ===== */}
+      <div className="pt-kpis">
+        <div className="pt-kpi">
+          <div className="pt-kpi-icon"><IconMicroscope size={20} /></div>
+          <div>
+            <span className="pt-kpi-label">Total Tests</span>
+            <strong className="pt-kpi-value">{stats.total}</strong>
+            <span className="pt-kpi-meta">All orders</span>
           </div>
         </div>
 
-        <div className="kpi-card">
-          <div className="kpi-icon-box"><IconClock size={20} /></div>
-          <div className="kpi-info">
-            <span className="kpi-label">Collected</span>
-            <strong className="kpi-value">{stats.collected}</strong>
-            <span className="kpi-meta">Awaiting lab run</span>
+        <div className="pt-kpi">
+          <div className="pt-kpi-icon slate"><IconClock size={20} /></div>
+          <div>
+            <span className="pt-kpi-label">Ordered</span>
+            <strong className="pt-kpi-value">{stats.ordered}</strong>
+            <span className="pt-kpi-meta">Awaiting collection</span>
           </div>
         </div>
 
-        <div className="kpi-card">
-          <div className="kpi-icon-box" style={{ background: "#FFFBEB", color: "#D97706" }}><IconClock size={20} /></div>
-          <div className="kpi-info">
-            <span className="kpi-label">In Lab Station</span>
-            <strong className="kpi-value">{stats.inLab}</strong>
-            <span className="kpi-meta">Processing</span>
+        <div className="pt-kpi">
+          <div className="pt-kpi-icon"><IconClock size={20} /></div>
+          <div>
+            <span className="pt-kpi-label">Collected</span>
+            <strong className="pt-kpi-value">{stats.collected}</strong>
+            <span className="pt-kpi-meta">Awaiting lab run</span>
           </div>
         </div>
 
-        <div className="kpi-card">
-          <div className="kpi-icon-box" style={{ background: "#ECFDF5", color: "#059669" }}><IconCheck size={20} /></div>
-          <div className="kpi-info">
-            <span className="kpi-label">Report Ready</span>
-            <strong className="kpi-value" style={{ color: "#059669" }}>{stats.reportReady}</strong>
-            <span className="kpi-meta">Verified by MD</span>
+        <div className="pt-kpi">
+          <div className="pt-kpi-icon amber"><IconClock size={20} /></div>
+          <div>
+            <span className="pt-kpi-label">In Lab</span>
+            <strong className="pt-kpi-value">{stats.inLab}</strong>
+            <span className="pt-kpi-meta">Processing</span>
           </div>
         </div>
 
-        <div className="kpi-card" style={{ borderColor: stats.overdue > 0 ? "#FECDD3" : undefined }}>
-          <div className="kpi-icon-box" style={{ background: "#FFF1F2", color: "#E11D48" }}><IconClock size={20} /></div>
-          <div className="kpi-info">
-            <span className="kpi-label">Overdue Alerts</span>
-            <strong className="kpi-value" style={{ color: "#E11D48" }}>{stats.overdue}</strong>
-            <span className="kpi-meta">Action required</span>
+        <div className="pt-kpi">
+          <div className="pt-kpi-icon green"><IconCheck size={20} /></div>
+          <div>
+            <span className="pt-kpi-label">Report Ready</span>
+            <strong className="pt-kpi-value">{stats.reportReady}</strong>
+            <span className="pt-kpi-meta">Report issued</span>
+          </div>
+        </div>
+
+        <div className={`pt-kpi${stats.overdue > 0 ? " alert" : ""}`}>
+          <div className="pt-kpi-icon red"><IconClock size={20} /></div>
+          <div>
+            <span className="pt-kpi-label">Overdue</span>
+            <strong className="pt-kpi-value">{stats.overdue}</strong>
+            <span className="pt-kpi-meta">Action required</span>
           </div>
         </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="table-controls-bar">
-        <div className="search-box-wrap">
-          <input
-            className="admin-search-input"
-            placeholder="Search test name, sample ID, or patient..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+      {/* ===== Filters ===== */}
+      <div className="pt-toolbar">
+        <input
+          className="pt-input pt-search"
+          placeholder="Search patient, test or sample ID…"
+          aria-label="Search lab requisitions"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <div className="pt-chips" role="group" aria-label="Filter by status">
+          {filterChips.map((chip) => (
+            <button
+              key={chip.value}
+              type="button"
+              className={`pt-chip${statusFilter === chip.value ? " on" : ""}`}
+              aria-pressed={statusFilter === chip.value}
+              onClick={() => setStatusFilter(chip.value)}
+            >
+              {chip.label}
+              <span>{chip.count}</span>
+            </button>
+          ))}
         </div>
-
-        <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="all">All Turnaround Statuses</option>
-          <option value="Ordered">Ordered</option>
-          <option value="Collected">Collected</option>
-          <option value="In Lab">In Lab</option>
-          <option value="Report Ready">Report Ready</option>
-          <option value="overdue">Overdue Alerts ({stats.overdue})</option>
-        </select>
       </div>
 
-      {toastMessage && (
-        <div
-          style={{
-            padding: "10px 16px",
-            background: toastIsError ? "#FFF1F2" : "#ECFDF5",
-            color: toastIsError ? "#9F1239" : "#065F46",
-            borderRadius: "10px",
-            border: toastIsError ? "1px solid #FECDD3" : "1px solid #A7F3D0",
-            marginBottom: "16px",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            fontSize: "13.5px",
-          }}
-        >
-          <IconCheck size={16} />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      {/* Pathology Table Card */}
-      <div className="admin-table-card">
-        <div className="card-table-title-bar">
-          <h4 className="widget-title" style={{ margin: 0, fontSize: 16 }}>
-            Lab &amp; Biopsy Requisitions ({filtered.length})
-          </h4>
-          <span className="results-total-sub">Real-time specimen tracking</span>
+      {/* ===== Table ===== */}
+      <div className="pt-card">
+        <div className="pt-card-head">
+          <h4>Lab &amp; Biopsy Requisitions ({filtered.length})</h4>
+          <span>Real-time specimen tracking</span>
         </div>
 
-        <div className="table-responsive">
-          <table className="admin-table">
+        <div className="pt-table-wrap">
+          <table className="pt-table">
             <thead>
               <tr>
                 <th>Sample ID</th>
@@ -303,184 +361,189 @@ export default function AdminPathologyTab({
                 <th>Test / Investigation</th>
                 <th>Sample Type</th>
                 <th>Ordered By</th>
-                <th>Collection Date</th>
+                <th>Collected On</th>
                 <th>Status</th>
-                <th className="th-actions">Action</th>
+                <th className="pt-right">Action</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((s) => (
-                <tr key={s.id}>
-                  <td><strong style={{ color: "var(--primary)" }}>{s.id}</strong></td>
-                  <td>
-                    <div className="cell-patient">
-                      <strong>{s.patientName}</strong>
-                      <span className="patient-meta">
-                        {s.patientAge ? `${s.patientAge} yrs` : "Age not recorded"} / {s.patientGender}
-                        {s.patientPhone ? ` | ${s.patientPhone}` : ""}
-                      </span>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8}>
+                    <div className="pt-empty">
+                      {samples.length === 0
+                        ? "No lab requisitions yet. Click “Order Lab Test” to create the first one."
+                        : "No requisitions match your search or filter."}
                     </div>
                   </td>
-                  <td>
-                    <strong style={{ color: "var(--primary-dark)" }}>{s.testName}</strong>
-                    {s.resultSummary && <div className="cell-patient-note">{s.resultSummary}</div>}
-                  </td>
-                  <td>
-                    <span className="reason-pill" style={s.sampleType === "Tissue Biopsy" ? { background: "#FFF1F2", color: "#E11D48" } : undefined}>
-                      {s.sampleType}
-                    </span>
-                  </td>
-                  <td>{s.orderedByDoctor}</td>
-                  <td>{s.collectionDate || "Not collected"}</td>
-                  <td>
-                    <span
-                      className={`payment-pill ${
-                        s.turnaroundStatus === "Report Ready"
-                          ? "pill-paid"
-                          : isSampleOverdue(s)
-                          ? "pill-refunded"
-                          : "pill-pending"
-                      }`}
-                    >
-                      {isSampleOverdue(s) ? "Overdue" : s.turnaroundStatus}
-                    </span>
-                  </td>
-                  <td>
-                    {s.turnaroundStatus === "Report Ready" ? (
-                      <button
-                        type="button"
-                        className="action-pill action-pill-notes"
-                        onClick={() => setReportTarget(s)}
-                      >
-                        <IconFileText size={13} />
-                        <span>Report</span>
-                      </button>
-                    ) : s.turnaroundStatus === "Ordered" ? (
-                      <button
-                        type="button"
-                        className="action-pill action-pill-reschedule"
-                        onClick={() => void handleMarkCollected(s)}
-                      >
-                        <span>Mark Collected</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="action-pill action-pill-reschedule"
-                        onClick={() => {
-                          setResultSummary(s.resultSummary || "");
-                          setNormalRange(s.normalRange || "");
-                          setResultTarget(s);
-                        }}
-                      >
-                        <span>Enter Results</span>
-                      </button>
-                    )}
-                  </td>
                 </tr>
-              ))}
+              ) : (
+                filtered.map((s) => (
+                  <tr key={s.id}>
+                    <td><span className="pt-id">{s.id}</span></td>
+                    <td>
+                      <div className="pt-patient">
+                        <strong>{s.patientName}</strong>
+                        <span className="pt-meta">
+                          {s.patientAge ? `${s.patientAge} yrs` : "Age not recorded"} · {s.patientGender}
+                          {s.patientPhone ? ` · ${s.patientPhone}` : ""}
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <div className="pt-test">
+                        <strong>{s.testName}</strong>
+                        {s.resultSummary && <div className="pt-note">{s.resultSummary}</div>}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`pt-pill${s.sampleType === "Tissue Biopsy" ? " biopsy" : ""}`}>
+                        {s.sampleType}
+                      </span>
+                    </td>
+                    <td>{s.orderedByDoctor || <span className="pt-dim">—</span>}</td>
+                    <td className="pt-nowrap">
+                      {s.collectionDate ? formatDate(s.collectionDate) : <span className="pt-dim">Not collected</span>}
+                    </td>
+                    <td>
+                      <span className={`pt-badge ${badgeClass(s)}`}>
+                        {isSampleOverdue(s) && s.turnaroundStatus !== "Report Ready" ? "Overdue" : s.turnaroundStatus}
+                      </span>
+                    </td>
+                    <td className="pt-right">
+                      {s.turnaroundStatus === "Report Ready" ? (
+                        <button type="button" className="pt-action" onClick={() => setReportTarget(s)}>
+                          <IconFileText size={13} />
+                          <span>View report</span>
+                        </button>
+                      ) : s.turnaroundStatus === "Ordered" ? (
+                        <button type="button" className="pt-action" onClick={() => void handleMarkCollected(s)}>
+                          <span>Mark collected</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="pt-action solid"
+                          onClick={() => {
+                            setResultSummary(s.resultSummary || "");
+                            setNormalRange(s.normalRange || "");
+                            setResultTarget(s);
+                          }}
+                        >
+                          <span>Enter results</span>
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Add Sample Modal */}
+      {toastMessage && (
+        <div role="status" className={`pt-toast${toastIsError ? " error" : ""}`}>
+          <IconCheck size={16} />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* ===== Add sample modal ===== */}
       {showAddModal && (
-        <div className="modal-backdrop" role="presentation" style={{ zIndex: 120 }}>
-          <section className="modal-card" style={{ maxWidth: "560px", width: "95%" }}>
-            <div className="modal-heading">
+        <div className="pt-backdrop" role="presentation">
+          <section className="pt-modal" style={{ maxWidth: 600 }} role="dialog" aria-modal="true" aria-label="Order pathology or biopsy test">
+            <div className="pt-modal-head">
               <div>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--cta)", textTransform: "uppercase" }}>
-                  Diagnostic Requisition
-                </span>
-                <h2 style={{ fontSize: "19px", margin: "2px 0 0" }}>Order Pathology / Biopsy Test</h2>
+                <span className="pt-eyebrow">Diagnostic Requisition</span>
+                <h2>Order Pathology / Biopsy Test</h2>
               </div>
-              <button type="button" onClick={() => setShowAddModal(false)}>
+              <button type="button" className="pt-close" onClick={() => setShowAddModal(false)} aria-label="Close">
                 <IconCross size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateSample} style={{ padding: "20px 24px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "12px", marginBottom: "14px" }}>
-                <div className="field">
-                  <label>Patient Full Name *</label>
-                  <input className="input" placeholder="Enter full name" value={patientName} onChange={(e) => setPatientName(e.target.value)} required />
+            <form onSubmit={handleCreateSample} style={{ display: "contents" }}>
+              <div className="pt-modal-body">
+                <div className="pt-grid2 wide">
+                  <div className="pt-field">
+                    <label htmlFor="pt-name">Patient full name *</label>
+                    <input id="pt-name" className="pt-input" placeholder="Enter full name" value={patientName} onChange={(e) => setPatientName(e.target.value)} required autoFocus />
+                  </div>
+                  <div className="pt-field">
+                    <label htmlFor="pt-phone">Mobile number</label>
+                    <input id="pt-phone" className="pt-input" type="tel" placeholder="Enter phone number" value={patientPhone} onChange={(e) => setPatientPhone(e.target.value)} />
+                  </div>
                 </div>
-                <div className="field">
-                  <label>Mobile Number</label>
-                  <input className="input" type="tel" placeholder="Enter phone number" value={patientPhone} onChange={(e) => setPatientPhone(e.target.value)} />
-                </div>
-              </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "14px" }}>
-                <div className="field">
-                  <label>Age</label>
-                  <input className="input" type="number" min="0" placeholder="Not recorded" value={patientAge} onChange={(e) => setPatientAge(e.target.value)} />
+                <div className="pt-grid2">
+                  <div className="pt-field">
+                    <label htmlFor="pt-age">Age</label>
+                    <input id="pt-age" className="pt-input" type="number" min="0" placeholder="Not recorded" value={patientAge} onChange={(e) => setPatientAge(e.target.value)} />
+                  </div>
+                  <div className="pt-field">
+                    <label htmlFor="pt-gender">Gender</label>
+                    <select id="pt-gender" className="pt-input" value={patientGender} onChange={(e) => setPatientGender(e.target.value)}>
+                      <option value="Not recorded">Not recorded</option>
+                      <option value="Female">Female</option>
+                      <option value="Male">Male</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
                 </div>
-                <div className="field">
-                  <label>Gender</label>
-                  <select className="select" value={patientGender} onChange={(e) => setPatientGender(e.target.value)}>
-                    <option value="Not recorded">Not recorded</option>
-                    <option value="Female">Female</option>
-                    <option value="Male">Male</option>
-                    <option value="Other">Other</option>
+
+                <div className="pt-grid2">
+                  <div className="pt-field">
+                    <label htmlFor="pt-test">Investigation / test requested *</label>
+                    <select id="pt-test" className="pt-input" value={testName} onChange={(e) => setTestName(e.target.value)} required>
+                      <option value="">Select a test</option>
+                      <option value="Complete Blood Count (CBC) with ESR">Complete Blood Count (CBC)</option>
+                      <option value="Tissue Biopsy (Histopathology)">Tissue Biopsy (Histopathology)</option>
+                      <option value="Liver Function Test (LFT)">Liver Function Test (LFT)</option>
+                      <option value="Lipid Profile">Lipid Profile</option>
+                      <option value="HbA1c & Fasting Insulin">HbA1c &amp; Fasting Insulin</option>
+                      <option value="Thyroid Profile (T3, T4, TSH)">Thyroid Profile (T3, T4, TSH)</option>
+                      <option value="Urine Routine & Microscopy">Urine Routine &amp; Microscopy</option>
+                    </select>
+                  </div>
+                  <div className="pt-field">
+                    <label htmlFor="pt-sample">Sample specimen type *</label>
+                    <select id="pt-sample" className="pt-input" value={sampleType} onChange={(e) => setSampleType(e.target.value as "" | PathologySample["sampleType"])} required>
+                      <option value="">Select sample type</option>
+                      <option value="Blood">Blood (EDTA / Serum)</option>
+                      <option value="Tissue Biopsy">Tissue Biopsy in Formalin</option>
+                      <option value="Urine">Urine</option>
+                      <option value="Fluid">Body Fluid / Aspirate</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="pt-field pt-full">
+                  <label htmlFor="pt-doctor">Referring doctor</label>
+                  <select id="pt-doctor" className="pt-input" value={orderedBy} onChange={(e) => setOrderedBy(e.target.value)}>
+                    <option value="">Select a doctor</option>
+                    {doctors.map((doc) => (
+                      <option key={doc.slug} value={doc.name}>{doc.name}</option>
+                    ))}
                   </select>
                 </div>
-              </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "14px" }}>
-                <div className="field">
-                  <label>Investigation / Test Requested *</label>
-                  <select className="select" value={testName} onChange={(e) => setTestName(e.target.value)} required>
-                    <option value="">Select a test</option>
-                    <option value="Complete Blood Count (CBC) with ESR">Complete Blood Count (CBC)</option>
-                    <option value="Tissue Biopsy (Histopathology)">Tissue Biopsy (Histopathology)</option>
-                    <option value="Liver Function Test (LFT)">Liver Function Test (LFT)</option>
-                    <option value="Lipid Profile">Lipid Profile</option>
-                    <option value="HbA1c & Fasting Insulin">HbA1c &amp; Fasting Insulin</option>
-                    <option value="Thyroid Profile (T3, T4, TSH)">Thyroid Profile (T3, T4, TSH)</option>
-                    <option value="Urine Routine & Microscopy">Urine Routine &amp; Microscopy</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Sample Specimen Type *</label>
-                  <select className="select" value={sampleType} onChange={(e) => setSampleType(e.target.value as "" | PathologySample["sampleType"])} required>
-                    <option value="">Select sample type</option>
-                    <option value="Blood">Blood (EDTA / Serum)</option>
-                    <option value="Tissue Biopsy">Tissue Biopsy in Formalin</option>
-                    <option value="Urine">Urine</option>
-                    <option value="Fluid">Body Fluid / Aspirate</option>
-                  </select>
+                <div className="pt-grid2" style={{ marginBottom: 0 }}>
+                  <div className="pt-field">
+                    <label htmlFor="pt-collected">Collection date (if collected)</label>
+                    <input id="pt-collected" className="pt-input" type="date" value={collectionDate} onChange={(e) => setCollectionDate(e.target.value)} />
+                  </div>
+                  <div className="pt-field">
+                    <label htmlFor="pt-expected">Expected date (optional)</label>
+                    <input id="pt-expected" className="pt-input" type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
+                  </div>
                 </div>
               </div>
 
-              <div className="field" style={{ marginBottom: "20px" }}>
-                <label>Referring Doctor</label>
-                <select className="select" value={orderedBy} onChange={(e) => setOrderedBy(e.target.value)}>
-                  <option value="">Select a doctor</option>
-                  {doctors.map((doc) => (
-                    <option key={doc.slug} value={doc.name}>
-                      {doc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "20px" }}>
-                <div className="field">
-                  <label>Collection Date (if collected)</label>
-                  <input className="input" type="date" value={collectionDate} onChange={(e) => setCollectionDate(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label>Expected Date (optional)</label>
-                  <input className="input" type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
-                </div>
-              </div>
-
-              <div className="modal-actions" style={{ justifyContent: "flex-end", gap: "10px" }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setShowAddModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary" style={{ background: "var(--secondary)", color: "#fff", border: "none" }}>
-                  Create Lab Requisition
+              <div className="pt-modal-foot">
+                <button type="button" className="pt-btn pt-btn-ghost" onClick={() => setShowAddModal(false)}>Cancel</button>
+                <button type="submit" className="pt-btn pt-btn-primary" disabled={saving}>
+                  {saving ? "Saving…" : "Create lab requisition"}
                 </button>
               </div>
             </form>
@@ -488,42 +551,42 @@ export default function AdminPathologyTab({
         </div>
       )}
 
-      {/* Enter Result Modal */}
+      {/* ===== Enter result modal ===== */}
       {resultTarget && (
-        <div className="modal-backdrop" role="presentation" style={{ zIndex: 120 }}>
-          <section className="modal-card" style={{ maxWidth: "520px", width: "95%" }}>
-            <div className="modal-heading">
+        <div className="pt-backdrop" role="presentation">
+          <section className="pt-modal" style={{ maxWidth: 540 }} role="dialog" aria-modal="true" aria-label="Enter test results">
+            <div className="pt-modal-head">
               <div>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--cta)", textTransform: "uppercase" }}>
-                  Lab Reporting Station
-                </span>
-                <h2 style={{ fontSize: "19px", margin: "2px 0 0" }}>{resultTarget.testName}</h2>
+                <span className="pt-eyebrow">Lab Reporting Station</span>
+                <h2>{resultTarget.testName}</h2>
               </div>
-              <button type="button" onClick={() => setResultTarget(null)}>
+              <button type="button" className="pt-close" onClick={() => setResultTarget(null)} aria-label="Close">
                 <IconCross size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveResult} style={{ padding: "20px 24px" }}>
-              <div className="clinic-status-box" style={{ marginBottom: 14 }}>
-                <div>Patient: <strong>{resultTarget.patientName}</strong> ({resultTarget.patientAge} Yrs / {resultTarget.patientGender})</div>
-                <div>Sample ID: <strong>{resultTarget.id}</strong> &bull; Specimen: {resultTarget.sampleType}</div>
+            <form onSubmit={handleSaveResult} style={{ display: "contents" }}>
+              <div className="pt-modal-body">
+                <div className="pt-info">
+                  <div>Patient: <strong>{resultTarget.patientName}</strong> ({resultTarget.patientAge || "—"} yrs / {resultTarget.patientGender})</div>
+                  <div>Sample ID: <strong>{resultTarget.id}</strong> · Specimen: {resultTarget.sampleType}</div>
+                </div>
+
+                <div className="pt-field pt-full">
+                  <label htmlFor="pt-result">Findings &amp; clinical result summary *</label>
+                  <textarea id="pt-result" className="pt-input" rows={4} placeholder="Enter numerical values and pathologist interpretation…" value={resultSummary} onChange={(e) => setResultSummary(e.target.value)} required autoFocus />
+                </div>
+
+                <div className="pt-field">
+                  <label htmlFor="pt-range">Reference interval / normal range</label>
+                  <input id="pt-range" className="pt-input" placeholder="e.g. Normal < 5.7%, Hb: 13-17 g/dL" value={normalRange} onChange={(e) => setNormalRange(e.target.value)} />
+                </div>
               </div>
 
-              <div className="field" style={{ marginBottom: "14px" }}>
-                <label>Findings &amp; Clinical Result Summary *</label>
-                <textarea className="input" rows={3} style={{ height: "auto" }} placeholder="Enter numerical values and pathologist interpretation..." value={resultSummary} onChange={(e) => setResultSummary(e.target.value)} required />
-              </div>
-
-              <div className="field" style={{ marginBottom: "20px" }}>
-                <label>Biological Reference Interval / Normal Range</label>
-                <input className="input" placeholder="e.g. Normal < 5.7%, Hb: 13-17 g/dL" value={normalRange} onChange={(e) => setNormalRange(e.target.value)} />
-              </div>
-
-              <div className="modal-actions" style={{ justifyContent: "flex-end", gap: "10px" }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setResultTarget(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary" style={{ background: "var(--primary)", color: "#fff", border: "none" }}>
-                  Approve &amp; Issue Lab Report
+              <div className="pt-modal-foot">
+                <button type="button" className="pt-btn pt-btn-ghost" onClick={() => setResultTarget(null)}>Cancel</button>
+                <button type="submit" className="pt-btn pt-btn-primary" disabled={saving}>
+                  {saving ? "Saving…" : "Approve & issue lab report"}
                 </button>
               </div>
             </form>
@@ -531,50 +594,48 @@ export default function AdminPathologyTab({
         </div>
       )}
 
-      {/* View / Print Report Modal */}
+      {/* ===== View / print report modal ===== */}
       {reportTarget && (
-        <div className="modal-backdrop" role="presentation" style={{ zIndex: 120 }}>
-          <section className="modal-card" style={{ maxWidth: "600px", width: "95%" }}>
-            <div className="modal-heading">
+        <div className="pt-backdrop" role="presentation">
+          <section className="pt-modal" style={{ maxWidth: 640 }} role="dialog" aria-modal="true" aria-label="Diagnostic report">
+            <div className="pt-modal-head pt-no-print">
               <div>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--cta)", textTransform: "uppercase" }}>
-                  Diagnostic Report
-                </span>
-                <h2 style={{ fontSize: "19px", margin: "2px 0 0" }}>{reportTarget.id}</h2>
+                <span className="pt-eyebrow">Diagnostic Report</span>
+                <h2>{reportTarget.id}</h2>
               </div>
-              <button type="button" onClick={() => setReportTarget(null)}>
+              <button type="button" className="pt-close" onClick={() => setReportTarget(null)} aria-label="Close">
                 <IconCross size={18} />
               </button>
             </div>
 
-            <div style={{ padding: "20px 24px" }}>
-              <div style={{ textAlign: "center", borderBottom: "1px dashed #E2E5F8", paddingBottom: "14px", marginBottom: "16px" }}>
-                <strong style={{ fontSize: "17px", color: "var(--primary-dark)" }}>{clinicName} Diagnostics</strong>
-                <div style={{ fontSize: "12px", color: "var(--muted)" }}>NABL Accredited Pathology &amp; Biopsy Laboratory</div>
+            <div className="pt-modal-body pt-sheet">
+              <div className="pt-sheet-head">
+                <strong>{clinicName} Diagnostics</strong>
+                <span>NABL Accredited Pathology &amp; Biopsy Laboratory</span>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", fontSize: "12.5px", marginBottom: "16px" }}>
+              <div className="pt-sheet-grid">
                 <div>Patient: <strong>{reportTarget.patientName}</strong></div>
-                <div>Age/Sex: <strong>{reportTarget.patientAge} Y / {reportTarget.patientGender}</strong></div>
-                <div>Ordered By: <strong>{reportTarget.orderedByDoctor}</strong></div>
-                <div>Date: <strong>{reportTarget.collectionDate}</strong></div>
+                <div>Age / Sex: <strong>{reportTarget.patientAge || "—"} Y / {reportTarget.patientGender}</strong></div>
+                <div>Ordered by: <strong>{reportTarget.orderedByDoctor || "—"}</strong></div>
+                <div>Collected on: <strong>{formatDate(reportTarget.collectionDate) || "—"}</strong></div>
               </div>
 
-              <div className="clinic-status-box" style={{ marginBottom: 18 }}>
-                <h4 style={{ margin: "0 0 8px", fontSize: "14.5px", color: "var(--primary-dark)" }}>{reportTarget.testName}</h4>
-                <div style={{ fontSize: "13.5px", color: "var(--ink)", lineHeight: 1.6, marginBottom: "10px" }}>{reportTarget.resultSummary}</div>
+              <div className="pt-result">
+                <h4>{reportTarget.testName}</h4>
+                <p>{reportTarget.resultSummary}</p>
                 {reportTarget.normalRange && (
-                  <div style={{ fontSize: "12px", color: "var(--muted)", borderTop: "1px dashed #D8DCFA", paddingTop: "8px" }}>
-                    <strong>Reference Intervals: </strong>{reportTarget.normalRange}
+                  <div className="pt-range">
+                    <strong>Reference interval: </strong>{reportTarget.normalRange}
                   </div>
                 )}
               </div>
 
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px", color: "var(--muted)", borderTop: "1px solid #E2E5F8", paddingTop: "12px" }}>
+              <div className="pt-sheet-foot">
                 <span>Verified by: <strong>{reportTarget.labTechnician || "Not recorded"}</strong></span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => alert("Report downloaded / sent to patient")}>
+                <button type="button" className="pt-btn pt-btn-ghost pt-no-print" style={{ height: 34 }} onClick={printReport}>
                   <IconDownload size={14} />
-                  <span>Download PDF</span>
+                  <span>Print / Save as PDF</span>
                 </button>
               </div>
             </div>

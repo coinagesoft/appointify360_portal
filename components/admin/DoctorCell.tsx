@@ -28,7 +28,7 @@ export default function DoctorCell({
           style={{
             fontSize: "11px",
             padding: "2px 6px",
-            border: "1px solid #D8DCFA",
+            border: "1px solid #D6E5F0",
             borderRadius: "6px",
             background: "#FAFBFF",
             color: "var(--ink)",

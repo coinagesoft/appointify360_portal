@@ -58,7 +58,7 @@ export default function AdminAppointmentCalendar({
   const blanksArray = Array.from({ length: firstDayWeekday }, (_, i) => i);
 
   return (
-    <div style={{ background: "#ffffff", borderRadius: "18px", border: "1px solid #E2E5F8", padding: "20px" }}>
+    <div style={{ background: "#ffffff", borderRadius: "18px", border: "1px solid #E3F3FF", padding: "20px" }}>
       {/* Calendar Header Controls */}
       <div
         style={{
@@ -67,7 +67,7 @@ export default function AdminAppointmentCalendar({
           justifyContent: "space-between",
           marginBottom: "18px",
           paddingBottom: "14px",
-          borderBottom: "1px solid #E2E5F8",
+          borderBottom: "1px solid #E3F3FF",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
@@ -76,7 +76,7 @@ export default function AdminAppointmentCalendar({
               width: "38px",
               height: "38px",
               borderRadius: "10px",
-              background: "#EEF0FF",
+              background: "#E3F3FF",
               color: "var(--primary)",
               display: "grid",
               placeItems: "center",
@@ -167,7 +167,7 @@ export default function AdminAppointmentCalendar({
               minHeight: "90px",
               background: "#FAFBFF",
               borderRadius: "12px",
-              border: "1px dashed #E2E5F8",
+              border: "1px dashed #E3F3FF",
               opacity: 0.4,
             }}
           />
@@ -184,7 +184,7 @@ export default function AdminAppointmentCalendar({
               style={{
                 minHeight: "90px",
                 background: isToday ? "#F8F9FF" : "#ffffff",
-                border: isToday ? "2px solid var(--primary)" : "1px solid #E2E5F8",
+                border: isToday ? "2px solid var(--primary)" : "1px solid #E3F3FF",
                 borderRadius: "12px",
                 padding: "8px",
                 display: "flex",
@@ -212,7 +212,7 @@ export default function AdminAppointmentCalendar({
                     lineHeight: "22px",
                     textAlign: "center",
                     borderRadius: "50%",
-                    background: isToday ? "#EEF0FF" : "transparent",
+                    background: isToday ? "#E3F3FF" : "transparent",
                   }}
                 >
                   {dayNum}
@@ -245,8 +245,8 @@ export default function AdminAppointmentCalendar({
                       fontSize: "10.5px",
                       padding: "3px 6px",
                       borderRadius: "6px",
-                      background: appt.status === "completed" ? "#ECFDF5" : appt.status === "cancelled" ? "#FEF2F2" : "#EEF0FF",
-                      color: appt.status === "completed" ? "#065F46" : appt.status === "cancelled" ? "#991B1B" : "#3730A3",
+                      background: appt.status === "completed" ? "#ECFDF5" : appt.status === "cancelled" ? "#FEF2F2" : "#E3F3FF",
+                      color: appt.status === "completed" ? "#065F46" : appt.status === "cancelled" ? "#991B1B" : "#004FB3",
                       fontWeight: 600,
                       cursor: "pointer",
                       whiteSpace: "nowrap",

@@ -25,7 +25,7 @@ import "./prescription.css";
 type PrescriptionTemplate = NonNullable<PrescriptionRecord["template"]>;
 
 const TEMPLATE_STYLES: Record<PrescriptionTemplate, { label: string; accent: string; font: string }> = {
-  classic: { label: "Classic", accent: "#4338CA", font: "Georgia, serif" },
+  classic: { label: "Classic", accent: "#0060D0", font: "Georgia, serif" },
   modern: { label: "Modern", accent: "#0F766E", font: "Arial, sans-serif" },
   minimal: { label: "Minimal", accent: "#334155", font: "Arial, sans-serif" },
 };
@@ -502,48 +502,48 @@ export default function PrescriptionModal({
         .rxm { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(270px, 1fr); gap: 18px; align-items: start; }
         .rxm-main, .rxm-side { min-width: 0; }
         .rxm-main { display: flex; flex-direction: column; gap: 12px; }
-        .rxm-side { display: flex; flex-direction: column; gap: 12px; background: #F8F9FF; border: 1px solid #E2E5F8; border-radius: 14px; padding: 14px; }
+        .rxm-side { display: flex; flex-direction: column; gap: 12px; background: #F8F9FF; border: 1px solid #E3F3FF; border-radius: 14px; padding: 14px; }
         .rxm-lab { display: block; font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .03em; }
-        .rxm-in { width: 100%; height: 40px; padding: 0 12px; font-size: 14px; border: 1.5px solid #E2E5F8; border-radius: 10px; background: #fff; outline: none; box-sizing: border-box; font-family: inherit; }
-        .rxm-in:focus { border-color: #4338CA; box-shadow: 0 0 0 3px rgba(67,56,202,.10); }
+        .rxm-in { width: 100%; height: 40px; padding: 0 12px; font-size: 14px; border: 1.5px solid #E3F3FF; border-radius: 10px; background: #fff; outline: none; box-sizing: border-box; font-family: inherit; }
+        .rxm-in:focus { border-color: #0060D0; box-shadow: 0 0 0 3px rgba(67,56,202,.10); }
         textarea.rxm-in { height: auto; padding: 9px 12px; resize: vertical; }
         .rxm-diag .rxm-in { height: 44px; font-size: 15px; }
 
-        .rxm-who { display: flex; flex-direction: column; font-size: 12.5px; color: #64748b; line-height: 1.35; padding-bottom: 10px; border-bottom: 1px dashed #D8DCFA; }
+        .rxm-who { display: flex; flex-direction: column; font-size: 12.5px; color: #64748b; line-height: 1.35; padding-bottom: 10px; border-bottom: 1px dashed #D6E5F0; }
         .rxm-who strong { color: #1e293b; font-size: 13.5px; }
-        .rxm-vitals { margin-top: 4px; font-size: 12px; color: #4338CA; font-weight: 600; }
+        .rxm-vitals { margin-top: 4px; font-size: 12px; color: #0060D0; font-weight: 600; }
         .rxm-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-        .rxm-preset { padding: 5px 10px; border-radius: 999px; border: 1.5px solid #D8DCFA; background: #fff; font-size: 12px; font-weight: 600; color: #3730A3; cursor: pointer; }
-        .rxm-preset:hover { background: #EEF0FF; }
-        .rxm-preset.on { background: #4338CA; border-color: #4338CA; color: #fff; }
+        .rxm-preset { padding: 5px 10px; border-radius: 999px; border: 1.5px solid #D6E5F0; background: #fff; font-size: 12px; font-weight: 600; color: #004FB3; cursor: pointer; }
+        .rxm-preset:hover { background: #E3F3FF; }
+        .rxm-preset.on { background: #0060D0; border-color: #0060D0; color: #fff; }
 
-        .rxm-prev { border: 1px solid #D8DCFA; background: #F8F9FF; border-radius: 14px; padding: 10px 12px; }
-        .rxm-prev-item + .rxm-prev-item { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #D8DCFA; }
+        .rxm-prev { border: 1px solid #D6E5F0; background: #F8F9FF; border-radius: 14px; padding: 10px 12px; }
+        .rxm-prev-item + .rxm-prev-item { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #D6E5F0; }
         .rxm-prev-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
         .rxm-prev-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
         .rxm-prev-title span { color: #64748b; font-size: 12.5px; }
         .rxm-prev-actions { display: flex; gap: 8px; }
         .rxm-btn-green { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; border: none; background: #16A34A; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
         .rxm-btn-green:hover { background: #15803D; }
-        .rxm-btn-soft { padding: 7px 12px; border-radius: 9px; border: 1.5px solid #C7CCF5; background: #fff; color: #3730A3; font-weight: 600; font-size: 12.5px; cursor: pointer; }
-        .rxm-btn-soft:hover { background: #EEF0FF; }
+        .rxm-btn-soft { padding: 7px 12px; border-radius: 9px; border: 1.5px solid #C7CCF5; background: #fff; color: #004FB3; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+        .rxm-btn-soft:hover { background: #E3F3FF; }
         .rxm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .rxm-chip { display: inline-flex; align-items: baseline; gap: 8px; padding: 5px 10px; border-radius: 9px; border: 1.5px dashed #A5ADF0; background: #fff; cursor: pointer; font-size: 12.5px; }
-        .rxm-chip:hover { background: #EEF0FF; border-style: solid; }
+        .rxm-chip:hover { background: #E3F3FF; border-style: solid; }
         .rxm-chip small { color: #64748b; font-size: 11px; }
         .rxm-chip.added { border: 1.5px solid #16A34A; background: #F0FDF4; cursor: default; }
-        .rxm-link { background: none; border: none; color: #4338CA; font-weight: 600; font-size: 12.5px; cursor: pointer; padding: 6px 0 0; }
+        .rxm-link { background: none; border: none; color: #0060D0; font-weight: 600; font-size: 12.5px; cursor: pointer; padding: 6px 0 0; }
         .rxm-hint { margin: 0; font-size: 12.5px; color: #64748b; }
 
         .rxm-previewbar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-bottom: 12px; }
         .rxm-previewbar label { font-size: 12.5px; font-weight: 700; color: #475569; }
-        .rxm-previewbar select { height: 38px; padding: 0 10px; border: 1.5px solid #E2E5F8; border-radius: 10px; background: #fff; }
+        .rxm-previewbar select { height: 38px; padding: 0 10px; border: 1.5px solid #E3F3FF; border-radius: 10px; background: #fff; }
 
         .rxm-share-wrap { position: relative; display: inline-block; }
         .rxm-share-backdrop { position: fixed; inset: 0; z-index: 140; }
-        .rxm-share-menu { position: absolute; z-index: 141; bottom: calc(100% + 8px); right: 0; min-width: 230px; background: #fff; border: 1px solid #D8DCFA; border-radius: 12px; box-shadow: 0 14px 34px rgba(15,23,42,.18); padding: 6px; }
+        .rxm-share-menu { position: absolute; z-index: 141; bottom: calc(100% + 8px); right: 0; min-width: 230px; background: #fff; border: 1px solid #D6E5F0; border-radius: 12px; box-shadow: 0 14px 34px rgba(15,23,42,.18); padding: 6px; }
         .rxm-share-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: none; background: transparent; border-radius: 8px; font-size: 14px; font-weight: 600; color: #1e293b; text-align: left; cursor: pointer; }
-        .rxm-share-item:hover { background: #EEF0FF; }
+        .rxm-share-item:hover { background: #E3F3FF; }
 
         .rxm-toast { position: fixed; z-index: 150; left: 50%; bottom: 104px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: min(560px, 90vw); padding: 11px 16px; border-radius: 12px; background: #1e293b; color: #fff; font-size: 13.5px; box-shadow: 0 12px 30px rgba(15,23,42,.3); }
 

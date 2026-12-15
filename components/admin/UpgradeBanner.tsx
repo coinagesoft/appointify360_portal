@@ -26,8 +26,8 @@ export default function UpgradeBanner({ featureName, requiredPlan, description }
   return (
     <div
       style={{
-        background: "linear-gradient(135deg, #EEF0FF 0%, #FFF2EA 100%)",
-        border: "1.5px solid #D8DCFA",
+        background: "linear-gradient(135deg, #E3F3FF 0%, #FFF2EA 100%)",
+        border: "1.5px solid #D6E5F0",
         borderRadius: "16px",
         padding: "20px 24px",
         display: "flex",
@@ -71,7 +71,7 @@ export default function UpgradeBanner({ featureName, requiredPlan, description }
           fontWeight: 700,
           color: "var(--primary)",
           background: "#ffffff",
-          border: "1px solid #D8DCFA",
+          border: "1px solid #D6E5F0",
           padding: "8px 14px",
           borderRadius: "10px",
           whiteSpace: "nowrap",

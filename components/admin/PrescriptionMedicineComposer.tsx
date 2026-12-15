@@ -243,7 +243,7 @@ export default function PrescriptionMedicineComposer({
         .rxc-card { background: #fff; border: 1px solid #DDE1F5; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(30,41,59,.06); }
         .rxc-card-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; }
         .rxc-card-head h4 { margin: 0; font-size: 15px; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 8px; }
-        .rxc-count { min-width: 22px; padding: 0 8px; border-radius: 999px; background: #4338CA; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+        .rxc-count { min-width: 22px; padding: 0 8px; border-radius: 999px; background: #0060D0; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
         .rxc-link { background: none; border: none; color: #DC2626; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 
         /* ---- add strip ---- */
@@ -252,17 +252,17 @@ export default function PrescriptionMedicineComposer({
         .rxc-name-field { grid-column: 1 / 4; position: relative; }
         .rxc-lab { display: block; font-size: 10.5px; font-weight: 700; color: #64748b; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
         .rxc-in { width: 100%; height: 40px; padding: 0 11px; font-size: 14px; color: #1e293b; border: 1.5px solid #DDE1F5; border-radius: 10px; background: #fff; outline: none; font-family: inherit; }
-        .rxc-in:focus { border-color: #4338CA; box-shadow: 0 0 0 3px rgba(67,56,202,.12); }
+        .rxc-in:focus { border-color: #0060D0; box-shadow: 0 0 0 3px rgba(67,56,202,.12); }
         .rxc-name-field .rxc-in { font-size: 14.5px; }
         .rxc-add-btn { width: 100%; height: 40px; border: none; border-radius: 10px; background: #16A34A; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; white-space: nowrap; }
         .rxc-add-btn:hover { background: #15803D; }
         .rxc-add-btn:disabled { background: #CBD5E1; cursor: not-allowed; }
         .rxc-notice { margin-top: 10px; padding: 7px 11px; border-radius: 8px; background: #FEF3C7; color: #92400E; font-size: 12.5px; }
 
-        .rxc-drop { position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid #D8DCFA; border-radius: 12px; box-shadow: 0 14px 32px rgba(15,23,42,.18); max-height: 300px; overflow-y: auto; padding: 5px; }
+        .rxc-drop { position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid #D6E5F0; border-radius: 12px; box-shadow: 0 14px 32px rgba(15,23,42,.18); max-height: 300px; overflow-y: auto; padding: 5px; }
         .rxc-opt { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 9px 12px; border: none; background: transparent; border-radius: 8px; font-size: 14px; text-align: left; cursor: pointer; }
-        .rxc-opt:hover, .rxc-opt.on { background: #EEF0FF; }
-        .rxc-opt small { color: #4338CA; font-size: 12px; font-weight: 700; background: #E0E4FF; padding: 2px 8px; border-radius: 999px; }
+        .rxc-opt:hover, .rxc-opt.on { background: #E3F3FF; }
+        .rxc-opt small { color: #0060D0; font-size: 12px; font-weight: 700; background: #E0E4FF; padding: 2px 8px; border-radius: 999px; }
         .rxc-opt.typed { color: #15803D; font-weight: 600; }
 
         /* ---- table ---- */
@@ -276,26 +276,26 @@ export default function PrescriptionMedicineComposer({
         .rxc-row:last-child { border-bottom: none; }
         .rxc-row:hover { background: #FAFBFF; }
 
-        .rxc-num { width: 24px; height: 24px; border-radius: 50%; background: #EEF0FF; color: #4338CA; font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+        .rxc-num { width: 24px; height: 24px; border-radius: 50%; background: #E3F3FF; color: #0060D0; font-weight: 700; font-size: 12px; display: grid; place-items: center; }
         .rxc-med { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
         .rxc-name { font-weight: 700; font-size: 14.5px; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .rxc-sub { font-size: 11.5px; color: #64748b; min-height: 14px; }
 
         .rxc-cell { width: 100%; height: 36px; padding: 0 9px; font-size: 13.5px; color: #1e293b; border: 1px solid #E8EBF8; border-radius: 8px; background: #FCFCFF; outline: none; font-family: inherit; }
         .rxc-cell:hover { border-color: #C7CCF5; background: #fff; }
-        .rxc-cell:focus { border-color: #4338CA; background: #fff; box-shadow: 0 0 0 3px rgba(67,56,202,.10); }
+        .rxc-cell:focus { border-color: #0060D0; background: #fff; box-shadow: 0 0 0 3px rgba(67,56,202,.10); }
         .rxc-cell.bad { border-color: #F87171; background: #FEF2F2; }
         .rxc-cell.warn { border-color: #F59E0B; background: #FFFBEB; color: #92400E; font-weight: 600; }
         select.rxc-cell, select.rxc-in { appearance: none; -webkit-appearance: none; padding-right: 26px; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>"); background-repeat: no-repeat; background-position: right 9px center; }
 
         .rxc-actions { display: flex; justify-content: flex-end; gap: 4px; }
         .rxc-icon { width: 32px; height: 32px; border: none; border-radius: 8px; background: transparent; cursor: pointer; font-size: 15px; line-height: 1; color: #64748b; }
-        .rxc-icon:hover { background: #EEF0FF; color: #4338CA; }
-        .rxc-icon.on { background: #EEF0FF; color: #4338CA; }
+        .rxc-icon:hover { background: #E3F3FF; color: #0060D0; }
+        .rxc-icon.on { background: #E3F3FF; color: #0060D0; }
         .rxc-icon.x { color: #DC2626; font-size: 19px; }
         .rxc-icon.x:hover { background: #FEE2E2; }
         .rxc-note-in { margin: 7px 0 0 40px; width: calc(100% - 40px); height: 36px; padding: 0 10px; font-size: 13px; border: 1px solid #E8EBF8; border-radius: 8px; background: #fff; outline: none; font-family: inherit; }
-        .rxc-note-in:focus { border-color: #4338CA; }
+        .rxc-note-in:focus { border-color: #0060D0; }
 
         .rxc-empty { padding: 26px 16px; text-align: center; color: #64748b; font-size: 13.5px; }
 

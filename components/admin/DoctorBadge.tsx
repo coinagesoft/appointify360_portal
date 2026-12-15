@@ -31,7 +31,7 @@ export default function DoctorBadge({
         style={{
           ...avatarSizes[size],
           borderRadius: "50%",
-          background: "#565ACF",
+          background: "#0060D0",
           color: "#ffffff",
           display: "grid",
           placeItems: "center",

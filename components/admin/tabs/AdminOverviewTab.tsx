@@ -125,7 +125,7 @@ export default function AdminOverviewTab({
               <IconMicroscope size={22} />
             </div>
             <div>
-              <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#1F2278" }}>
+              <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#0B1F3A" }}>
                 Pathology &amp; Biopsy Turnaround
               </h4>
               <p style={{ margin: "2px 0 0", fontSize: 13.5, color: "#475569" }}>
