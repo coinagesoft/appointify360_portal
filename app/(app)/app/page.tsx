@@ -18,7 +18,7 @@ export default function OverviewPage() {
   useEffect(() => {
     if (!isReady) return;
     if (pharmacistUnavailable) router.replace("/login");
-    else if (pharmacistHome) router.replace("/app/medicines");
+    else if (pharmacistHome) router.replace("/admin/medicines");
   }, [isReady, pharmacistHome, pharmacistUnavailable, router]);
   const data = useClinicData("overview");
   const emptyRevenue: RevenueSummary = {
@@ -81,7 +81,7 @@ export default function OverviewPage() {
         revenueSummary={data.revenueSummary || emptyRevenue}
         pathologySamples={data.pathologySamples}
         availabilityOverrideCount={data.availabilityOverrides.length}
-        onNavigateTab={(tabId) => router.push(`/app/${tabId}`)}
+        onNavigateTab={(tabId) => router.push(`/admin/${tabId}`)}
       />
 
       {/* Walk-in Modal */}

@@ -2,6 +2,7 @@ import {
   clinicApiError,
   getClinicDataContext,
   getPrescriptionByAppointment,
+  requireClinicFeature,
   hasClinicRole,
   listAppointments,
   listPatients,
@@ -18,6 +19,8 @@ const PRESCRIPTION_ROLES = ["admin", "doctor"] as const;
 export async function GET(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "prescriptions_rx");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, PRESCRIPTION_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     const searchParams = new URL(request.url).searchParams;
@@ -55,6 +58,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "prescriptions_rx");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, PRESCRIPTION_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     const parsed = await readJsonObject(request);

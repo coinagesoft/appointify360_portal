@@ -1,5 +1,6 @@
 import {
   calculateRevenue,
+  requireClinicFeature,
   clinicApiError,
   getClinicDataContext,
   hasClinicRole,
@@ -13,6 +14,8 @@ export const runtime = "nodejs";
 export async function GET() {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "payments_billing");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, ["admin", "doctor"])) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     const appointments = await listAppointments(

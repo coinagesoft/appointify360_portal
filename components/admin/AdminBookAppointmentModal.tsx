@@ -89,7 +89,7 @@ export default function AdminBookAppointmentModal({
   onClose,
   onBook,
 }: AdminBookAppointmentModalProps) {
-  const { hasFeature } = useEntitlements();
+  const { hasFeature, activeClient } = useEntitlements();
 
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
@@ -111,6 +111,11 @@ export default function AdminBookAppointmentModal({
   const [availabilityOverrides, setAvailabilityOverrides] = useState<AvailabilityOverride[]>([]);
   const [availabilityLoading, setAvailabilityLoading] = useState(true);
   const [availabilityError, setAvailabilityError] = useState("");
+  useEffect(() => {
+    if (!fee && typeof activeClient?.portalConfig?.defaultFee === "number") {
+      setFee(String(activeClient.portalConfig.defaultFee));
+    }
+  }, [activeClient?.portalConfig?.defaultFee, fee]);
 
   const selectedDoctor = doctors.find((doctor) => doctor.slug === doctorSlug) ||
     (doctors.length === 0 && fallbackDoctor?.name

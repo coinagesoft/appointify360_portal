@@ -14,6 +14,8 @@ import {
 import ClientsManagerTab from "@/components/super-admin/ClientsManagerTab";
 import PlansManagerTab from "@/components/super-admin/PlansManagerTab";
 import ClinicUsersTab from "@/components/super-admin/ClinicUsersTab";
+import ClinicUserRequests from "@/components/super-admin/ClinicUserRequests";
+import AuditLogTab from "@/components/super-admin/AuditLogTab";
 import {
   IconUsers,
   IconOverview,
@@ -23,7 +25,7 @@ import {
 const loginFont = Bricolage_Grotesque({ subsets: ["latin"] });
 
 export default function SuperAdminPage() {
-  const [activeTab, setActiveTab] = useState<"clients" | "plans" | "users">("clients");
+  const [activeTab, setActiveTab] = useState<"clients" | "plans" | "users" | "requests" | "audit">("clients");
   const [clients, setClients] = useState<ClientTenant[]>([]);
   const clientsRef = useRef<ClientTenant[]>([]);
   const stateWriteQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -285,7 +287,7 @@ export default function SuperAdminPage() {
               <span>Public Plans</span>
             </Link>
             <Link
-              href="/app"
+              href="/admin"
               className="btn-quick-leave"
               style={{ textDecoration: "none" }}
             >
@@ -341,6 +343,22 @@ export default function SuperAdminPage() {
             <span className="nav-icon"><IconUsers size={18} /></span>
             <span>Clinic Users</span>
           </button>
+          <button
+            type="button"
+            className={`admin-tab-btn ${activeTab === "requests" ? "active" : ""}`}
+            onClick={() => setActiveTab("requests")}
+          >
+            <span className="nav-icon"><IconUsers size={18} /></span>
+            <span>Staff Requests</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-tab-btn ${activeTab === "audit" ? "active" : ""}`}
+            onClick={() => setActiveTab("audit")}
+          >
+            <span className="nav-icon"><IconOverview size={18} /></span>
+            <span>Audit Activity</span>
+          </button>
         </div>
       </nav>
 
@@ -364,8 +382,12 @@ export default function SuperAdminPage() {
             coreFeatureKeys={coreFeatureKeys}
             onSaveCoreFeatureKeys={handleSaveCoreFeatureKeys}
           />
-        ) : (
+        ) : activeTab === "users" ? (
           <ClinicUsersTab clients={clients} plans={plans} />
+        ) : activeTab === "requests" ? (
+          <ClinicUserRequests />
+        ) : (
+          <AuditLogTab />
         )}
       </main>
     </div>

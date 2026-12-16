@@ -216,6 +216,23 @@ export interface ClientTenant {
     disabled: ExistingFeatureKey[];
   };
   status: "Active" | "Trial" | "Pending" | "Suspended";
+  subscription?: {
+    state: "trial" | "active" | "past_due" | "cancelled";
+    trialEndsAt?: string;
+    periodEndsAt?: string;
+    gracePeriodDays: number;
+    paymentStatus: "paid" | "pending" | "overdue";
+    lastPaymentAt?: string;
+    notes?: string;
+  };
+  portalConfig?: {
+    brandName?: string;
+    logoUrl?: string;
+    primaryColor?: string;
+    bookingEnabled?: boolean;
+    defaultFee?: number;
+    bookingFields?: { patientAge?: boolean; reason?: boolean; visitType?: boolean };
+  };
   createdAt: string;
   database: ClientDatabaseConfig;
 }

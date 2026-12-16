@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import mysql, { type Pool } from "mysql2/promise";
@@ -39,6 +39,7 @@ function getPool(): Pool {
       : undefined,
     waitForConnections: true,
     connectionLimit: 5,
+    connectTimeout: 5000,
     charset: "utf8mb4",
   });
   return pool;
@@ -73,6 +74,33 @@ async function ensureSchema() {
         feature_key VARCHAR(100) PRIMARY KEY,
         is_core TINYINT(1) NOT NULL DEFAULT 0,
         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+      await db.execute(`CREATE TABLE IF NOT EXISTS super_admin_audit_logs (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        client_id VARCHAR(100) NULL,
+        actor VARCHAR(190) NOT NULL,
+        action VARCHAR(100) NOT NULL,
+        summary VARCHAR(500) NOT NULL,
+        details JSON NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_sa_audit_client_created (client_id, created_at),
+        INDEX idx_sa_audit_created (created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+      await db.execute(`CREATE TABLE IF NOT EXISTS super_admin_user_requests (
+        id CHAR(36) PRIMARY KEY,
+        client_id VARCHAR(100) NOT NULL,
+        requested_by VARCHAR(255) NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        email VARCHAR(255) NOT NULL,
+        role VARCHAR(32) NOT NULL,
+        title VARCHAR(255) NOT NULL DEFAULT '',
+        status VARCHAR(24) NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        resolved_at TIMESTAMP NULL,
+        resolved_by VARCHAR(190) NULL,
+        created_user_id VARCHAR(64) NULL,
+        INDEX idx_sa_user_requests_status (status, created_at),
+        INDEX idx_sa_user_requests_client (client_id, created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     })().catch((error) => {
       schemaReady = undefined;
@@ -166,11 +194,20 @@ export async function writeCoreFeatureKeys(keys: ExistingFeatureKey[]): Promise<
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
+    const [existingRows] = await connection.query("SELECT feature_key, is_core FROM super_admin_feature_classification") as any;
+    const previousKeys = existingRows.filter((row: any) => Number(row.is_core) === 1).map((row: any) => row.feature_key).sort();
+    const nextKeys = [...keys].sort();
     await connection.query("DELETE FROM super_admin_feature_classification");
     for (const feature of EXISTING_FEATURES) {
       await connection.execute(
         "INSERT INTO super_admin_feature_classification (feature_key, is_core) VALUES (?, ?)",
         [feature.key, keys.includes(feature.key) ? 1 : 0]
+      );
+    }
+    if (JSON.stringify(previousKeys) !== JSON.stringify(nextKeys)) {
+      await connection.execute(
+        "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary, details) VALUES (NULL, 'super-admin', 'features.classification_updated', 'Updated Core Practice feature classifications', ?)",
+        [JSON.stringify({ coreFeatureKeys: nextKeys })]
       );
     }
     await connection.commit();
@@ -199,9 +236,14 @@ export async function writeSuperAdminState(plans: DynamicPlan[], clients: Client
       }
     }
     const [existingClientRows] = await connection.query("SELECT id, client_json FROM super_admin_clients FOR UPDATE") as any;
+    const [existingPlanRows] = await connection.query("SELECT id, plan_json FROM super_admin_plans FOR UPDATE") as any;
     const existingClients = new Map<string, ClientTenant>(existingClientRows.map((row: any) => [
       row.id,
       parseJson<ClientTenant>(row.client_json),
+    ]));
+    const existingPlans = new Map<string, DynamicPlan>(existingPlanRows.map((row: any) => [
+      row.id,
+      parseJson<DynamicPlan>(row.plan_json),
     ]));
     await connection.query("DELETE FROM super_admin_plans");
     await connection.query("DELETE FROM super_admin_clients");
@@ -228,6 +270,56 @@ export async function writeSuperAdminState(plans: DynamicPlan[], clients: Client
         [client.id, client.clinicName, client.subdomain, client.planId, client.status, JSON.stringify(storedClient)]
       );
     }
+    const nextClientIds = new Set(clients.map((client) => client.id));
+    for (const client of clients) {
+      const previous = existingClients.get(client.id);
+      if (!previous) {
+        await connection.execute(
+          "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary, details) VALUES (?, 'super-admin', 'client.created', ?, ?)",
+          [client.id, "Created clinic " + client.clinicName, JSON.stringify({ clinicName: client.clinicName })]
+        );
+        continue;
+      }
+      const fields = (["clinicName", "planId", "status", "featureOverrides", "subscription", "portalConfig"] as const)
+        .filter((field) => JSON.stringify(previous[field] ?? null) !== JSON.stringify(client[field] ?? null));
+      if (fields.length) {
+        await connection.execute(
+          "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary, details) VALUES (?, 'super-admin', 'client.updated', ?, ?)",
+          [client.id, "Updated " + client.clinicName + ": " + fields.join(", "), JSON.stringify({ fields })]
+        );
+      }
+    }
+    for (const previous of existingClients.values()) {
+      if (!nextClientIds.has(previous.id)) {
+        await connection.execute(
+          "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary) VALUES (?, 'super-admin', 'client.deleted', ?)",
+          [previous.id, "Removed clinic " + previous.clinicName]
+        );
+      }
+    }
+    for (const plan of plans) {
+      const previous = existingPlans.get(plan.id);
+      if (!previous) {
+        await connection.execute(
+          "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary, details) VALUES (NULL, 'super-admin', 'plan.created', ?, ?)",
+          ["Created plan " + plan.name, JSON.stringify({ planId: plan.id })]
+        );
+      } else if (JSON.stringify(previous) !== JSON.stringify(plan)) {
+        await connection.execute(
+          "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary, details) VALUES (NULL, 'super-admin', 'plan.updated', ?, ?)",
+          ["Updated plan " + plan.name, JSON.stringify({ planId: plan.id })]
+        );
+      }
+    }
+    const planIds = new Set(plans.map((plan) => plan.id));
+    for (const previous of existingPlans.values()) {
+      if (!planIds.has(previous.id)) {
+        await connection.execute(
+          "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary, details) VALUES (NULL, 'super-admin', 'plan.deleted', ?, ?)",
+          ["Deleted plan " + previous.name, JSON.stringify({ planId: previous.id })]
+        );
+      }
+    }
     await connection.execute("INSERT INTO super_admin_meta (meta_key, meta_value) VALUES ('initialized', '1') ON DUPLICATE KEY UPDATE meta_value = '1'");
     await connection.commit();
     return true;
@@ -242,6 +334,127 @@ export async function writeSuperAdminState(plans: DynamicPlan[], clients: Client
 export async function readPublicPlans(): Promise<DynamicPlan[]> {
   const state = await readSuperAdminState();
   return state.plans;
+}
+
+export async function recordSuperAdminAudit(input: {
+  clientId?: string | null;
+  actor?: string;
+  action: string;
+  summary: string;
+  details?: Record<string, unknown>;
+}) {
+  await ensureSchema();
+  await getPool().execute(
+    "INSERT INTO super_admin_audit_logs (client_id, actor, action, summary, details) VALUES (?, ?, ?, ?, ?)",
+    [input.clientId || null, input.actor || "super-admin", input.action, input.summary.slice(0, 500), input.details ? JSON.stringify(input.details) : null]
+  );
+}
+
+export async function readSuperAdminAudit(input: { clientId?: string; limit?: number } = {}) {
+  await ensureSchema();
+  const limit = Math.max(1, Math.min(200, Math.floor(input.limit || 100)));
+  const [rows] = await getPool().execute(
+    "SELECT id, client_id, actor, action, summary, details, created_at FROM super_admin_audit_logs " +
+      (input.clientId ? "WHERE client_id = ? " : "") +
+      "ORDER BY created_at DESC, id DESC LIMIT " + limit,
+    input.clientId ? [input.clientId] : []
+  ) as any;
+  return rows.map((row: any) => ({
+    id: String(row.id),
+    clientId: row.client_id || null,
+    actor: row.actor,
+    action: row.action,
+    summary: row.summary,
+    details: typeof row.details === "string" ? JSON.parse(row.details) : row.details,
+    createdAt: row.created_at,
+  }));
+}
+
+export type ClinicUserRequest = {
+  id: string;
+  clientId: string;
+  clinicName: string;
+  requestedBy: string;
+  name: string;
+  email: string;
+  role: string;
+  title: string;
+  status: "pending" | "processing" | "approved" | "rejected";
+  createdAt: string;
+  createdUserId?: string;
+};
+
+function mapClinicUserRequest(row: any, clients: ClientTenant[]): ClinicUserRequest {
+  const clientId = String(row.client_id);
+  return {
+    id: String(row.id), clientId,
+    clinicName: clients.find((client) => client.id.toLowerCase() === clientId.toLowerCase())?.clinicName || clientId,
+    requestedBy: String(row.requested_by), name: String(row.name), email: String(row.email),
+    role: String(row.role), title: String(row.title || ""), status: row.status,
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    createdUserId: row.created_user_id || undefined,
+  };
+}
+
+export async function createClinicUserRequest(input: {
+  clientId: string; requestedBy: string; name: string; email: string; role: string; title?: string;
+}) {
+  await ensureSchema();
+  const id = randomUUID();
+  const db = getPool();
+  const [existing] = await db.execute(
+    "SELECT id FROM super_admin_user_requests WHERE client_id = ? AND LOWER(email) = ? AND status IN ('pending', 'processing') LIMIT 1",
+    [input.clientId, input.email.trim().toLowerCase()]
+  ) as any;
+  if (existing.length) throw new Error("A request for this email is already awaiting review.");
+  await db.execute(
+    "INSERT INTO super_admin_user_requests (id, client_id, requested_by, name, email, role, title) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [id, input.clientId, input.requestedBy, input.name.trim(), input.email.trim().toLowerCase(), input.role, (input.title || "").trim().slice(0, 255)]
+  );
+  return id;
+}
+
+export async function readClinicUserRequests(status?: "pending" | "processing") {
+  await ensureSchema();
+  const state = await readSuperAdminState();
+  const [rows] = await getPool().execute(
+    "SELECT * FROM super_admin_user_requests " + (status ? "WHERE status = ? " : "") + "ORDER BY created_at DESC",
+    status ? [status] : []
+  ) as any;
+  return rows.map((row: any) => mapClinicUserRequest(row, state.clients));
+}
+
+export async function claimClinicUserRequest(id: string) {
+  await ensureSchema();
+  const [result] = await getPool().execute(
+    "UPDATE super_admin_user_requests SET status = 'processing' WHERE id = ? AND status = 'pending'", [id]
+  ) as any;
+  if (!result.affectedRows) return null;
+  const [rows] = await getPool().execute("SELECT * FROM super_admin_user_requests WHERE id = ? LIMIT 1", [id]) as any;
+  const state = await readSuperAdminState();
+  return rows[0] ? mapClinicUserRequest(rows[0], state.clients) : null;
+}
+
+export async function resolveClinicUserRequest(id: string, decision: "approved" | "rejected", userId?: string) {
+  await ensureSchema();
+  const [result] = await getPool().execute(
+    "UPDATE super_admin_user_requests SET status = ?, resolved_at = CURRENT_TIMESTAMP, resolved_by = 'super-admin', created_user_id = ? WHERE id = ? AND status = 'processing'",
+    [decision, userId || null, id]
+  ) as any;
+  return Number(result.affectedRows) > 0;
+}
+
+export async function releaseClinicUserRequest(id: string) {
+  await ensureSchema();
+  await getPool().execute("UPDATE super_admin_user_requests SET status = 'pending' WHERE id = ? AND status = 'processing'", [id]);
+}
+
+export async function rejectClinicUserRequest(id: string) {
+  await ensureSchema();
+  const [result] = await getPool().execute(
+    "UPDATE super_admin_user_requests SET status = 'rejected', resolved_at = CURRENT_TIMESTAMP, resolved_by = 'super-admin' WHERE id = ? AND status = 'pending'", [id]
+  ) as any;
+  return Number(result.affectedRows) > 0;
 }
 
 export function managedClinicSessionId(clientId: string): string {

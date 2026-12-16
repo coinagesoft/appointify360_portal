@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
   ClientTenant,
@@ -21,6 +21,7 @@ import {
   IconExternalLink,
   IconCopy,
 } from "@/components/admin/AdminIcons";
+import ClientOperationsModal from "@/components/super-admin/ClientOperationsModal";
 
 interface ClientsManagerTabProps {
   clients: ClientTenant[];
@@ -30,6 +31,24 @@ interface ClientsManagerTabProps {
   onUpdateClient: (updated: ClientTenant) => void;
   onDeleteClient: (id: string) => void;
   onLaunchClientPortal: (client: ClientTenant) => void;
+}
+
+function subscriptionAccessExpired(client: ClientTenant) {
+  const subscription = client.subscription;
+  if (!subscription) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  const pastGrace = (value?: string) => {
+    if (!value) return true;
+    const date = new Date(value + "T00:00:00Z");
+    if (Number.isNaN(date.getTime())) return true;
+    date.setUTCDate(date.getUTCDate() + Math.max(0, subscription.gracePeriodDays || 0));
+    return date.toISOString().slice(0, 10) < today;
+  };
+  if (subscription.state === "cancelled") return !subscription.periodEndsAt || subscription.periodEndsAt < today;
+  if (subscription.state === "trial") return pastGrace(subscription.trialEndsAt);
+  if (subscription.periodEndsAt && subscription.periodEndsAt < today) return pastGrace(subscription.periodEndsAt);
+  if (subscription.state === "past_due" || subscription.paymentStatus === "overdue") return pastGrace(subscription.periodEndsAt);
+  return false;
 }
 
 export default function ClientsManagerTab({
@@ -47,6 +66,9 @@ export default function ClientsManagerTab({
   const [statusFilter, setStatusFilter] = useState("all");
   const [showAddModal, setShowAddModal] = useState(false);
   const [inspectDbClient, setInspectDbClient] = useState<ClientTenant | null>(null);
+  const [healthCheck, setHealthCheck] = useState<{ status: string; latencyMs: number; tableCount?: number; sizeBytes?: number; checkedAt: string; error?: string } | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [operationsClient, setOperationsClient] = useState<ClientTenant | null>(null);
   const [featureEditorClientId, setFeatureEditorClientId] = useState<string | null>(null);
   const [featureSearch, setFeatureSearch] = useState("");
   const [toast, setToast] = useState("");
@@ -76,6 +98,23 @@ export default function ClientsManagerTab({
     setToast(msg);
     setTimeout(() => setToast(""), 3200);
   }
+
+  const runHealthCheck = useCallback(async (client: ClientTenant) => {
+    setCheckingHealth(true);
+    setHealthCheck(null);
+    try {
+      const response = await fetch("/api/super-admin/clients/health?clientId=" + encodeURIComponent(client.id), { cache: "no-store" });
+      const result = await response.json();
+      setHealthCheck(result);
+    } catch {
+      setHealthCheck({ status: "unhealthy", latencyMs: 0, checkedAt: new Date().toISOString(), error: "Could not reach the health check API." });
+    } finally { setCheckingHealth(false); }
+  }, []);
+
+  useEffect(() => {
+    if (inspectDbClient) void runHealthCheck(inspectDbClient);
+    else setHealthCheck(null);
+  }, [inspectDbClient?.id, runHealthCheck]);
 
   function openFeatureDrawer(clientId: string) {
     setFeatureSearch("");
@@ -387,6 +426,7 @@ export default function ClientsManagerTab({
                 filteredClients.map((client) => {
                   const assignedPlan = plans.find((p) => p.id === client.planId) || plans[0];
                   const isActivePortal = client.id === activeClientId;
+                  const accessExpired = subscriptionAccessExpired(client);
                   const effectiveFeatures = getClientFeatureKeys(client, assignedPlan);
                   const isDrawerOpenForRow = featureEditorClientId === client.id;
 
@@ -482,10 +522,14 @@ export default function ClientsManagerTab({
                           <option value="Pending">Pending</option>
                           <option value="Suspended">Suspended</option>
                         </select>
+                        {accessExpired && <small style={{ color: "#b42318", fontWeight: 700 }}>Subscription expired · portal access paused</small>}
                       </td>
 
                       <td>
                         <div className="cell-actions-wrap">
+                          <button type="button" className="action-pill action-pill-notes" style={{ width: "auto", padding: "0 12px" }} onClick={() => setOperationsClient(client)}>
+                            <span>Manage</span>
+                          </button>
                           <button
                             type="button"
                             className="action-pill action-pill-notes"
@@ -511,7 +555,7 @@ export default function ClientsManagerTab({
                             title="Open Clinic Portal as this Client"
                             onClick={() => {
                               onLaunchClientPortal(client);
-                              router.push("/app");
+                              router.push("/admin");
                             }}
                           >
                             <IconExternalLink size={13} />
@@ -829,6 +873,13 @@ export default function ClientsManagerTab({
             </div>
 
             <div style={{ paddingTop: 18 }}>
+              <div style={{ marginBottom: 16, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <button type="button" className="btn-reload" onClick={() => runHealthCheck(inspectDbClient)} disabled={checkingHealth}>{checkingHealth ? "Checking…" : "Check database health and usage"}</button>
+                <a className="btn-reload" href={"/api/super-admin/clients/backup?clientId=" + encodeURIComponent(inspectDbClient.id)} style={{ textDecoration: "none" }}>Download SQL backup</a>
+                {healthCheck && <span role="status" style={{ color: healthCheck.status === "healthy" ? "#067647" : "#b42318", fontSize: 13 }}>
+                  {healthCheck.status === "healthy" ? `Healthy · ${healthCheck.latencyMs} ms · ${healthCheck.tableCount} tables · ${(healthCheck.sizeBytes! / 1024 / 1024).toFixed(2)} MB` : healthCheck.error}
+                </span>}
+              </div>
               <div className="clinic-status-box" style={{ marginBottom: 16 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 13 }}>
                   <div><strong>Client:</strong> {inspectDbClient.clinicName}</div>
@@ -903,6 +954,12 @@ export default function ClientsManagerTab({
           </section>
         </div>
       )}
+      {operationsClient && <ClientOperationsModal
+        key={operationsClient.id}
+        client={clients.find((item) => item.id === operationsClient.id) || operationsClient}
+        onClose={() => setOperationsClient(null)}
+        onUpdateClient={onUpdateClient}
+      />}
     </div>
   );
 }

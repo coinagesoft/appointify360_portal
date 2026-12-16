@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { createPool, type Pool, type RowDataPacket } from "mysql2/promise";
 import { cookies } from "next/headers";
 import {
@@ -9,6 +9,7 @@ import {
   getManagedClientsWithDatabaseCredentials,
   managedClinicSessionId,
 } from "@/lib/super-admin-db";
+import { isClientSubscriptionAccessible } from "@/lib/clinic-plan-access";
 
 export type ClinicId = string;
 export type AdminRole = "admin" | "doctor" | "receptionist" | "pharmacist";
@@ -240,6 +241,46 @@ export async function hashClinicPassword(password: string): Promise<string> {
   return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
 }
 
+export function configuredClinicIdForClient(clinicName: string, subdomain = ""): ClinicId | null {
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const clinicKey = normalize(clinicName);
+  const subdomainKey = normalize(subdomain);
+  for (const config of getClinicRegistry().values()) {
+    if (normalize(config.name) === clinicKey || normalize(config.id) === subdomainKey || normalize(config.name) === subdomainKey) return config.id;
+  }
+  return null;
+}
+
+export async function createConfiguredClinicUser(input: {
+  clinic: ClinicId; name: string; email: string; password: string; role: string; title?: string;
+}) {
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  const role = input.role.trim().toLowerCase();
+  const title = (input.title || "").trim().slice(0, 255);
+  if (!name || name.length > 255) throw new Error("Enter a name up to 255 characters.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255) throw new Error("Enter a valid email address.");
+  if (!VALID_ROLES.has(role)) throw new Error("Choose a valid user role.");
+  if (input.password.length < 8 || input.password.length > 1024) throw new Error("Password must contain at least 8 characters.");
+  const id = randomUUID();
+  const doctorSlug = role === "doctor"
+    ? `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 42) || "doctor"}-${id.slice(0, 8)}`
+    : null;
+  const now = new Date().toISOString();
+  const pool = getPool(input.clinic);
+  await ensureAdminUsersTable(pool);
+  try {
+    await pool.execute(
+      "INSERT INTO admin_users (id, email, password_hash, name, role, title, doctor_slug, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+      [id, email, await hashClinicPassword(input.password), name, role, title, doctorSlug, now, now]
+    );
+  } catch (error) {
+    if ((error as { code?: string })?.code === "ER_DUP_ENTRY") throw new Error("That email already belongs to a user in this clinic.");
+    throw error;
+  }
+  return { id, email, name, role, title, doctorSlug: doctorSlug || undefined, active: true, createdAt: now };
+}
+
 export async function clinicAdminEmailExistsInConfiguredClinics(email: string): Promise<boolean> {
   const normalizedEmail = email.trim().toLowerCase();
   const results = await Promise.allSettled([...getClinicRegistry().keys()].map(async (clinic) => {
@@ -312,7 +353,7 @@ async function authenticateInManagedClinic(
   email: string,
   password: string
 ) {
-  if (managed.client.status !== "Active" && managed.client.status !== "Trial") {
+  if (!isClientSubscriptionAccessible(managed.client)) {
     return { accountExists: false, user: null };
   }
   const clinic = managedClinicSessionId(managed.client.id);
@@ -482,7 +523,7 @@ export async function requireClinicDatabase() {
   const managedClientId = clientIdFromManagedClinicSessionId(session.clinic);
   if (!managedClientId) return { session, pool: getPool(session.clinic) };
   const managed = await getManagedClientDatabaseById(managedClientId);
-  if (!managed || (managed.client.status !== "Active" && managed.client.status !== "Trial")) {
+  if (!managed || !isClientSubscriptionAccessible(managed.client)) {
     throw new ClinicUnauthenticatedError("This clinic account is not active.");
   }
   return { session, pool: getManagedPool(session.clinic, managed) };

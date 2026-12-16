@@ -1,7 +1,7 @@
 "use client";
 
 import React, { Suspense } from "react";
-import { EntitlementsProvider } from "@/lib/entitlements-context";
+import { EntitlementsProvider, useEntitlements } from "@/lib/entitlements-context";
 import AdminHeader from "@/components/admin/AdminHeader";
 
 export default function AdminAppShell({
@@ -21,6 +21,7 @@ export default function AdminAppShell({
       doctorName={userName}
       userRole={userRole}
     >
+      <TenantPortalFrame>
       <Suspense
         fallback={
           <div className="dash-layout">
@@ -40,6 +41,13 @@ export default function AdminAppShell({
           <main className="admin-main-container">{children}</main>
         </div>
       </Suspense>
+      </TenantPortalFrame>
     </EntitlementsProvider>
   );
+}
+
+function TenantPortalFrame({ children }: { children: React.ReactNode }) {
+  const { activeClient } = useEntitlements();
+  const color = activeClient?.portalConfig?.primaryColor;
+  return <div style={color ? { "--primary": color, "--primary-dark": color } as React.CSSProperties : undefined}>{children}</div>;
 }

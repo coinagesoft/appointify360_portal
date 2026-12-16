@@ -4,6 +4,7 @@ import {
   getClinicDataContext,
   hasClinicRole,
   listAppointments,
+  requireClinicFeature,
   saveAppointment,
 } from "@/lib/clinic-data";
 import { bodyError, denied, doctorNotLinked, readJsonObject } from "@/lib/admin-api";
@@ -16,6 +17,8 @@ const APPOINTMENT_ROLES = ["admin", "doctor", "receptionist"] as const;
 export async function GET() {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "appointments_queue");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, APPOINTMENT_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     return Response.json({
@@ -32,6 +35,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "appointments_queue");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, APPOINTMENT_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     const parsed = await readJsonObject(request);
@@ -50,6 +55,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "appointments_queue");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, APPOINTMENT_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     const parsed = await readJsonObject(request);
@@ -79,6 +86,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "appointments_queue");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, APPOINTMENT_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     const parsed = await readJsonObject(request);

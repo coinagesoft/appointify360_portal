@@ -45,7 +45,7 @@ export default function LoginPage() {
         setError(result.error || "Unable to sign in. Please try again.");
         return;
       }
-      router.replace("/app");
+      router.replace("/admin");
     } catch {
       setError("Unable to reach the sign-in service. Please try again.");
     } finally {

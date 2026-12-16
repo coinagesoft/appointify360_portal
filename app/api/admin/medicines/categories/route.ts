@@ -5,6 +5,7 @@ import {
   hasClinicRole,
   listMedicineCategories,
   saveMedicineCategory,
+  requireClinicFeature,
 } from "@/lib/clinic-data";
 import { bodyError, denied, readJsonObject } from "@/lib/admin-api";
 
@@ -16,6 +17,8 @@ const MEDICINE_ROLES = ["admin", "pharmacist"] as const;
 export async function GET() {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "pharmacy_inventory", session.role === "pharmacist" ? ["pharmacist_role"] : []);
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, MEDICINE_ROLES)) return denied();
     return Response.json({ categories: await listMedicineCategories(pool) });
   } catch (error) {
@@ -26,6 +29,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "pharmacy_inventory", session.role === "pharmacist" ? ["pharmacist_role"] : []);
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, MEDICINE_ROLES)) return denied();
     const parsed = await readJsonObject(request);
     if ("response" in parsed) return parsed.response;
@@ -41,6 +46,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "pharmacy_inventory", session.role === "pharmacist" ? ["pharmacist_role"] : []);
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, MEDICINE_ROLES)) return denied();
     const parsed = await readJsonObject(request);
     if ("response" in parsed) return parsed.response;
@@ -55,6 +62,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "pharmacy_inventory", session.role === "pharmacist" ? ["pharmacist_role"] : []);
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, MEDICINE_ROLES)) return denied();
     const parsed = await readJsonObject(request);
     if ("response" in parsed) return parsed.response;

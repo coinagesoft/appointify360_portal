@@ -75,7 +75,7 @@ export default function PlansPage() {
                 )}
               </ul>
               {active ? (
-                <Link className="btn btn-ghost btn-block" href="/app">
+                <Link className="btn btn-ghost btn-block" href="/admin">
                   Active in Portal (Open Portal)
                 </Link>
               ) : (

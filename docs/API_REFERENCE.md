@@ -13,6 +13,7 @@ Clinic accounts live in each clinic's `admin_users` table. The shared login endp
 | `POST /api/auth/login` | Sign in to a clinic. Body: `{ "email": "doctor@example.com", "password": "…" }`. Success returns `{ authenticated, clinic, clinicName }` and sets the `appointify_session` HttpOnly cookie. | Public sign-in |
 | `POST /api/auth/logout` | Clear the clinic session cookie. | Signed-in session |
 | `GET /api/admin/context` | Return the current clinic ID and current user `{ name, role, doctorSlug }`. | Signed-in session |
+| `POST /api/admin/users` | Add a managed-clinic user as clinic admin. Body: `{ name, email, password, role, title? }`. Enforces assigned plan feature and role limits. | Clinic admin session |
 
 **Mobile session handling:** the API currently uses an HttpOnly cookie, not a bearer token. Use an HTTP cookie jar: keep the `Set-Cookie` value from login and send it on later requests. In a browser-based client, include credentials (`credentials: "include"`). Use HTTPS in production, keep the cookie in platform-secure storage when the native networking stack requires manual cookie management, and handle `401` by returning to sign-in. Logout clears the same cookie.
 
@@ -102,7 +103,51 @@ The server enforces the role checks listed by each route. The web app uses clini
 | Method and path | Purpose / request |
 | --- | --- |
 | `GET /api/plans` | Return `{ plans }` for the public plans page. |
-| `POST /api/portal/register` | Submit a clinic plan request. Required body fields: `clinic`, `doctor`, `specialty`, `phone`, `email`, `city`, `subdomain`, `planId`; optional `domain`. Returns `{ registered, client, plan }`. This request does not create clinic login credentials. |
+| `POST /api/portal/register` | Submit a clinic plan request. Required body fields: `clinic`, `doctor`, `specialty`, `phone`, `email`, `city`, `subdomain`, `planId`; optional `domain`. Returns `{ registered, client, plan }`; the clinic ID is `client.id`. This request does not create clinic login credentials. |
+| `GET /api/public/clinic?subdomain=yourclinic` | Look up an active or trial clinic by its public subdomain. Returns `{ clientId, clinicName, subdomain }`. |
+
+## Public appointment booking
+
+These endpoints are intended for embedding in a clinic's external website or booking form. They support cross-origin browser requests and do not require a clinic session. Get the clinic ID from the registration response's `client.id` or look it up by subdomain with `/api/public/clinic`. The booking is saved in that clinic's own database and appears in its portal as confirmed with payment pending.
+
+| Method and path | Purpose / request |
+| --- | --- |
+| `GET /api/public/booking-config?clientId=CLT-103` | Return plan-aware form options: plan capabilities, available doctor choices, and configured locations. Use `showDoctorSelector` to decide whether to display an optional doctor picker and `multiLocation` to decide whether to display a location picker. Doctor selection is never required. |
+| `GET /api/public/booking-slots?clientId=CLT-103&date=2026-12-20&doctorSlug=…` | Return available `{ slots, slotDuration }` using clinic hours, blocked slots, existing appointments, and India Standard Time. Omit `doctorSlug` to get slots across doctors; each slot includes eligible doctors. |
+| `POST /api/public/appointments` | Book a slot. Required JSON fields: `{ clientId, date, time, patientName, patientPhone, patientEmail }`. Optional: `doctorSlug`, `location`, `patientAge`, `reason`, `visitType`, `consultationMode`. If `doctorSlug` is omitted, the API assigns a doctor who can take that slot. The fee comes from the clinic's Super Admin configuration. Returns `{ appointment }` with `201 Created`. The chosen slot is checked again when the booking is submitted. |
+
+Example browser integration:
+
+```js
+const configResponse = await fetch(`${API_BASE}/api/public/booking-config?clientId=CLT-103`);
+const bookingConfig = await configResponse.json();
+// Show an optional doctor picker only when bookingConfig.showDoctorSelector is true.
+// Show a location picker only when bookingConfig.multiLocation is true.
+
+const slotsResponse = await fetch(
+  `${API_BASE}/api/public/booking-slots?clientId=CLT-103&date=2026-12-20`
+);
+const { slots } = await slotsResponse.json();
+
+const bookingResponse = await fetch(`${API_BASE}/api/public/appointments`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    clientId: "CLT-103",
+    date: "2026-12-20",
+    time: slots[0].time,
+    patientName: "Asha Patel",
+    patientPhone: "+919876543210",
+    patientEmail: "asha@example.com",
+    reason: "Annual checkup",
+    visitType: "First Visit",
+    ...(bookingConfig.showDoctorSelector ? { doctorSlug: selectedDoctorSlug } : {}),
+    ...(bookingConfig.multiLocation ? { location: selectedLocation } : {}),
+  }),
+});
+```
+
+The OpenAPI/Swagger documentation at `/api-docs` includes these routes.
 
 ## Super Admin APIs
 

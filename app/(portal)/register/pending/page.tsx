@@ -52,7 +52,7 @@ export default function PendingPage() {
               <div className="clinic-detail" style={{ gridColumn: "1/-1" }}><small>Subdomain</small><strong>{registration.subdomain}.appointify.com</strong></div>
             </div>
             {status === "approved" ? (
-              <button className="btn btn-primary" type="button" onClick={() => router.push("/app")}>Go to dashboard</button>
+              <button className="btn btn-primary" type="button" onClick={() => router.push("/admin")}>Go to dashboard</button>
             ) : (
               <div className="state-switcher">
                 <button className="dev-button" type="button" onClick={approve}>Dev: Simulate approval</button>

@@ -70,13 +70,13 @@ export const PLAN_ENTITLEMENTS: Record<string, PlanFeatures> = {
 };
 
 export const moduleRegistry = [
-  { id: "overview", label: "Overview & Analytics", href: "/app", icon: "grid", roles: ["Doctor"] },
-  { id: "appointments", label: "Appointments & Queue", href: "/app/appointments", icon: "calendar", roles: ["Doctor", "Receptionist"], feature: "appointments_queue" },
-  { id: "patients", label: "Patients Directory", href: "/app/patients", icon: "users", roles: ["Doctor", "Receptionist"], feature: "patients_directory" },
-  { id: "payments", label: "Payments & Billing", href: "/app/payments", icon: "card", roles: ["Doctor", "Receptionist"], feature: "payments_billing" },
-  { id: "availability", label: "Doctor Availability", href: "/app/availability", icon: "clock", roles: ["Doctor"], feature: "availability_leave" },
-  { id: "medicines", label: "Medicines & Inventory", href: "/app/medicines", icon: "pill", roles: ["Doctor", "Pharmacist"], feature: "pharmacy_inventory" },
-  { id: "pathology", label: "Pathology & Biopsy", href: "/app/pathology", icon: "lab", roles: ["Doctor", "Receptionist"], feature: "pathology_workflow" },
+  { id: "overview", label: "Overview & Analytics", href: "/admin", icon: "grid", roles: ["Doctor"] },
+  { id: "appointments", label: "Appointments & Queue", href: "/admin/appointments", icon: "calendar", roles: ["Doctor", "Receptionist"], feature: "appointments_queue" },
+  { id: "patients", label: "Patients Directory", href: "/admin/patients", icon: "users", roles: ["Doctor", "Receptionist"], feature: "patients_directory" },
+  { id: "payments", label: "Payments & Billing", href: "/admin/payments", icon: "card", roles: ["Doctor", "Receptionist"], feature: "payments_billing" },
+  { id: "availability", label: "Doctor Availability", href: "/admin/availability", icon: "clock", roles: ["Doctor"], feature: "availability_leave" },
+  { id: "medicines", label: "Medicines & Inventory", href: "/admin/medicines", icon: "pill", roles: ["Doctor", "Pharmacist"], feature: "pharmacy_inventory" },
+  { id: "pathology", label: "Pathology & Biopsy", href: "/admin/pathology", icon: "lab", roles: ["Doctor", "Receptionist"], feature: "pathology_workflow" },
 ] as const;
 
 export const MODULE_FEATURES = Object.fromEntries(

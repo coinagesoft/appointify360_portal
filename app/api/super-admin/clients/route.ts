@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/super-admin-auth";
 import { clinicAdminEmailExistsInConfiguredClinics } from "@/lib/clinic-auth";
-import { createPendingClient, readSuperAdminState, removeManagedClientRecord } from "@/lib/super-admin-db";
+import { createPendingClient, readSuperAdminState, removeManagedClientRecord, recordSuperAdminAudit } from "@/lib/super-admin-db";
 import { provisionClinicAdminUser } from "@/lib/managed-clinic-provisioning";
 import type { ClientTenant } from "@/lib/super-admin-store";
 
@@ -43,6 +43,7 @@ export async function POST(request: Request) {
     await createPendingClient(client);
     recordCreated = true;
     await provisionClinicAdminUser(client, body.clinicAdminPassword);
+    await recordSuperAdminAudit({ clientId: client.id, action: "client.provisioned", summary: "Provisioned clinic and initial admin for " + client.clinicName }).catch((error) => console.error("Could not record client provisioning:", error));
     const created = (await readSuperAdminState()).clients.find((item) => item.id === client.id);
     return NextResponse.json({ created: true, client: created }, { status: 201 });
   } catch (error) {

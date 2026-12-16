@@ -15,6 +15,23 @@ function validState(value: unknown): value is { plans: DynamicPlan[]; clients: C
       if (!c || typeof c !== "object") return false;
       const client = c as ClientTenant;
       if (typeof client.id !== "string" || typeof client.clinicName !== "string" || !client.database || typeof client.database.dbName !== "string") return false;
+      if (!["Active", "Trial", "Pending", "Suspended"].includes(client.status)) return false;
+      if (client.subscription) {
+        const sub = client.subscription;
+        if (!["trial", "active", "past_due", "cancelled"].includes(sub.state) ||
+          !["paid", "pending", "overdue"].includes(sub.paymentStatus) ||
+          !Number.isInteger(sub.gracePeriodDays) || sub.gracePeriodDays < 0 || sub.gracePeriodDays > 90 ||
+          (sub.trialEndsAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(sub.trialEndsAt)) ||
+          (sub.periodEndsAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(sub.periodEndsAt))) return false;
+      }
+      if (client.portalConfig) {
+        const config = client.portalConfig;
+        if ((config.brandName !== undefined && typeof config.brandName !== "string") ||
+          (config.logoUrl !== undefined && (typeof config.logoUrl !== "string" || config.logoUrl.length > 2000)) ||
+          (config.primaryColor !== undefined && !/^#[0-9a-f]{6}$/i.test(config.primaryColor)) ||
+          (config.bookingEnabled !== undefined && typeof config.bookingEnabled !== "boolean") ||
+          (config.defaultFee !== undefined && (!Number.isFinite(config.defaultFee) || config.defaultFee < 0))) return false;
+      }
       const overrides = client.featureOverrides;
       return !overrides || (Array.isArray(overrides.enabled) && Array.isArray(overrides.disabled)
         && [...overrides.enabled, ...overrides.disabled].every((feature) => validFeatures.has(feature)));

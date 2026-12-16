@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { clinicAdminEmailExistsInConfiguredClinics } from "@/lib/clinic-auth";
 import { createManagedClinicUser, deleteManagedClinicUser, listManagedClinicUsers, managedClinicUserEmailExists, resetManagedClinicUserPassword } from "@/lib/managed-clinic-users";
 import { requireSuperAdmin } from "@/lib/super-admin-auth";
+import { recordSuperAdminAudit } from "@/lib/super-admin-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +41,8 @@ export async function POST(request: Request) {
       password: String(input.password),
       role: String(input.role),
       title: typeof input.title === "string" ? input.title : "",
-    });
+    }, { allowBeyondPlan: true });
+    await recordSuperAdminAudit({ clientId: String(input.clientId), action: "user.created", summary: "Super Admin added " + user.role + " user " + user.email }).catch((error) => console.error("Could not record user creation:", error));
     return NextResponse.json({ user }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not create clinic user.";
@@ -60,6 +62,7 @@ export async function PATCH(request: Request) {
   }
   try {
     await resetManagedClinicUserPassword({ clientId: String(input.clientId), userId: String(input.userId), password: String(input.password) });
+    await recordSuperAdminAudit({ clientId: String(input.clientId), action: "user.password_reset", summary: "Super Admin reset a clinic user password" }).catch((error) => console.error("Could not record password reset:", error));
     return NextResponse.json({ updated: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not reset the clinic user password.";
@@ -79,6 +82,7 @@ export async function DELETE(request: Request) {
   }
   try {
     await deleteManagedClinicUser({ clientId: input.clientId, userId: input.userId });
+    await recordSuperAdminAudit({ clientId: input.clientId, action: "user.deleted", summary: "Super Admin deleted clinic user " + input.userId }).catch((error) => console.error("Could not record user deletion:", error));
     return NextResponse.json({ deleted: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not delete clinic user.";

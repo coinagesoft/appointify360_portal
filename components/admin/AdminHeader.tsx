@@ -37,6 +37,7 @@ export default function AdminHeader({
     role,
     clinicName,
     doctorName,
+    activeClient,
     canAccess,
     hasFeature,
   } = useEntitlements();
@@ -48,6 +49,8 @@ export default function AdminHeader({
     (role !== "Pharmacist" || hasFeature("pharmacist_role"))
   );
   const displayName = userNameOverride || doctorName;
+  const brandName = activeClient?.portalConfig?.brandName?.trim() || clinicName;
+  const brandLogo = activeClient?.portalConfig?.logoUrl;
   const rawRole = (userRoleOverride || role).toLowerCase();
 
   function getRoleBadge() {
@@ -102,8 +105,9 @@ export default function AdminHeader({
       <header className="admin-topbar">
         <div className="admin-topbar-inner">
           <div className="admin-topbar-left" style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
-            <Link href={role === "Pharmacist" ? "/app/medicines" : "/app"} className="admin-brand-link" title="Clinic Management Portal">
-              <strong suppressHydrationWarning>{clinicNameOverride || clinicName}</strong>
+            <Link href={role === "Pharmacist" ? "/admin/medicines" : "/admin"} className="admin-brand-link" title="Clinic Management Portal">
+              {brandLogo && <img src={brandLogo} alt="" style={{ width: 28, height: 28, objectFit: "contain", borderRadius: 6 }} />}
+              <strong suppressHydrationWarning style={activeClient?.portalConfig?.primaryColor ? { color: activeClient.portalConfig.primaryColor } : undefined}>{activeClient?.portalConfig?.brandName?.trim() || clinicNameOverride || clinicName}</strong>
               <span suppressHydrationWarning>Management Portal</span>
             </Link>
 
@@ -214,6 +218,16 @@ export default function AdminHeader({
               </Link>
             );
           })}
+          {rawRole === "admin" && hasFeature("multi_doctor") && (
+            <Link
+              href="/admin/users"
+              className={"admin-tab-btn" + (pathname === "/admin/users" ? " active" : "")}
+              style={{ display: "inline-flex", alignItems: "center", gap: 9 }}
+            >
+              <span className="nav-icon"><IconUsers size={18} /></span>
+              <span>Staff</span>
+            </Link>
+          )}
         </div>
       </nav>
     </>

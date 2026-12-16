@@ -6,6 +6,7 @@ import { ensureAdminUsersTable, hashClinicPassword } from "@/lib/clinic-auth";
 import { getManagedClientDatabaseById, getManagedClientsWithDatabaseCredentials } from "@/lib/super-admin-db";
 import { getClientFeatureKeys } from "@/lib/super-admin-store";
 import { readSuperAdminState } from "@/lib/super-admin-db";
+import { assertClinicPlanUserLimit } from "@/lib/clinic-plan-access";
 
 const VALID_ROLES = new Set(["admin", "doctor", "receptionist", "pharmacist"]);
 
@@ -88,7 +89,7 @@ export async function createManagedClinicUser(input: {
   password: string;
   role: string;
   title?: string;
-}) {
+}, options: { allowBeyondPlan?: boolean } = {}) {
   const managed = await getManagedClientDatabaseById(input.clientId);
   if (!managed) throw new Error("Clinic database is not configured.");
   if (managed.client.status !== "Active" && managed.client.status !== "Trial") throw new Error("Users can only be added to active or trial clinics.");
@@ -99,7 +100,7 @@ export async function createManagedClinicUser(input: {
   if (!name || name.length > 255) throw new Error("Enter a name up to 255 characters.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255) throw new Error("Enter a valid email address.");
   if (!VALID_ROLES.has(role)) throw new Error("Choose a valid user role.");
-  if (role === "pharmacist") {
+  if (role === "pharmacist" && !options.allowBeyondPlan) {
     const state = await readSuperAdminState();
     const client = state.clients.find((item) => item.id.toLowerCase() === input.clientId.toLowerCase());
     const plan = client && state.plans.find((item) => item.id === client.planId);
@@ -116,7 +117,15 @@ export async function createManagedClinicUser(input: {
   const now = new Date().toISOString();
   const passwordHash = await hashClinicPassword(input.password);
   const pool = createClinicPool(managed);
+  const limitLock = `userlimit:${input.clientId}:${role}`.slice(0, 64);
+  let limitLocked = false;
   try {
+    if (!options.allowBeyondPlan) {
+      const [lockRows] = await pool.execute<RowDataPacket[]>("SELECT GET_LOCK(?, 5) AS acquired", [limitLock]);
+      limitLocked = Number(lockRows[0]?.acquired) === 1;
+      if (!limitLocked) throw new Error("Could not verify this clinic's user limit. Please try again.");
+      await assertClinicPlanUserLimit(pool, input.clientId, role);
+    }
     await ensureAdminUsersTable(pool);
     try {
       await pool.execute(
@@ -129,6 +138,7 @@ export async function createManagedClinicUser(input: {
     }
     return toPublicUser({ id, email, name, role, title, doctor_slug: doctorSlug, active: 1, created_at: now } as ClinicUserRow);
   } finally {
+    if (limitLocked) await pool.execute("SELECT RELEASE_LOCK(?)", [limitLock]).catch(() => undefined);
     await pool.end();
   }
 }

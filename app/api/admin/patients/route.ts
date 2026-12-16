@@ -3,6 +3,7 @@ import {
   getClinicDataContext,
   hasClinicRole,
   listPatients,
+  requireClinicFeature,
   savePatient,
 } from "@/lib/clinic-data";
 import { denied, doctorNotLinked, readJsonObject } from "@/lib/admin-api";
@@ -15,6 +16,8 @@ const PATIENT_ROLES = ["admin", "doctor", "receptionist"] as const;
 export async function GET() {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "patients_directory");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, PATIENT_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     return Response.json({
@@ -31,6 +34,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "patients_directory");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, PATIENT_ROLES)) return denied();
     if (session.role === "doctor" && !session.doctorSlug) return doctorNotLinked();
     const parsed = await readJsonObject(request);
@@ -44,6 +49,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
+    const featureDenied = await requireClinicFeature(session, "patients_directory");
+    if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, PATIENT_ROLES)) return denied();
     const parsed = await readJsonObject(request);
     if ("response" in parsed) return parsed.response;

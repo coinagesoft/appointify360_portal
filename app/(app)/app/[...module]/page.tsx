@@ -35,7 +35,7 @@ function ModuleContent() {
       : "availability";
   const data = useClinicData(scope);
   useEffect(() => {
-    if (isReady && moduleName && !moduleVisible) router.replace("/app");
+    if (isReady && moduleName && !moduleVisible) router.replace("/admin");
   }, [isReady, moduleName, moduleVisible, router]);
   const emptyRevenue: RevenueSummary = {
     totalRevenue: 0,
@@ -164,7 +164,7 @@ function ModuleContent() {
           <p style={{ color: "var(--muted)", marginBottom: "20px" }}>
             The requested admin module does not exist or has been moved.
           </p>
-          <Link href="/app" className="btn btn-primary" style={{ background: "var(--primary)", color: "#fff" }}>
+          <Link href="/admin" className="btn btn-primary" style={{ background: "var(--primary)", color: "#fff" }}>
             Back to Overview
           </Link>
         </section>
