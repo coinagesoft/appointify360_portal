@@ -1,143 +1,107 @@
-"use client";
-
+import type { Metadata } from "next";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { DEFAULT_DYNAMIC_PLANS, DynamicPlan, EXISTING_FEATURES, FEATURE_BY_KEY } from "@/lib/super-admin-store";
+import DashboardPreview from "@/components/marketing/DashboardPreview";
+import ClientBrandPanel from "@/components/marketing/ClientBrandPanel";
+import FeaturePreview from "@/components/marketing/FeaturePreview";
 
-export default function PlansPage() {
-  const [plans, setPlans] = useState<DynamicPlan[]>(DEFAULT_DYNAMIC_PLANS);
-  const [activePlan, setActivePlan] = useState<string | null>(null);
+export const metadata: Metadata = {
+  title: "Appointify360 | Clinic Management Software",
+  description: "Manage clinic appointments, patient records, doctors, prescriptions, payments and follow-ups in one connected platform.",
+  openGraph: {
+    title: "Appointify360 | Clinic Management Software",
+    description: "A connected clinic management platform for appointments, patients, staff and daily operations.",
+    type: "website",
+  },
+};
 
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/plans", { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Plans unavailable")))
-      .then((data) => {
-        if (alive && Array.isArray(data.plans) && data.plans.length > 0) setPlans(data.plans);
-      })
-      .catch(() => {
-        // Keep the built-in plans visible if the platform database is temporarily unavailable.
-        if (alive) setPlans(DEFAULT_DYNAMIC_PLANS);
-      });
-    setActivePlan(localStorage.getItem("appointify_plan"));
-    return () => { alive = false; };
-  }, []);
+const features = [
+  ["01","Appointment Management","Online booking, rescheduling, cancellation, status tracking and calendar views.","appointments"],
+  ["02","Patient Management","Centralised patient records, visit history, search and follow-up tracking.","patients"],
+  ["03","Doctor & Staff","Doctor profiles, availability, assignments and role-based admin access.","staff"],
+  ["04","Digital Prescriptions","Create prescriptions, generate PDFs and share clinic records.","prescriptions"],
+  ["05","Medicines","Searchable medicine database, categories and Excel import.","medicines"],
+  ["06","Payments & Revenue","Track payment status, daily collection and revenue reports.","payments"],
+] as const;
 
+const clients = [
+  { slug: "happy-morning", name: "Happy Morning Piles Clinic", meta: "Piles & Proctology · Akurdi, Pune" },
+  { slug: "gastroworld", name: "Gastroworld Clinic", meta: "Gastroenterology · Akurdi, Pune" },
+] as const;
+
+export default function Home() {
   return (
-    <>
-      <section className="container plans-hero">
-        <div className="eyebrow">Clinic Plans &amp; Features</div>
-        <h1>Choose the plan that fits your clinic</h1>
-        <p>
-          Compare features and unlock the clinical tools your medical team needs.
-          From solo practices to multi-specialty centers with full EMR, Pathology, and Telehealth.
-        </p>
+    <div className="marketing-site">
+      <section className="hero">
+        <div className="container hero-grid">
+          <div>
+            <span className="eyebrow">Clinic management, made clearer</span>
+            <h1>Manage your clinic from <span>one dashboard.</span></h1>
+            <p className="hero-copy">Keep appointments, patient records, doctor schedules, prescriptions and payments together in one clinic portal.</p>
+            <div className="hero-actions">
+              <Link className="btn btn-primary" href="/demo">Book a demo <span>→</span></Link>
+              <Link className="btn btn-secondary" href="/features">Explore the portal</Link>
+            </div>
+            <div className="hero-proof"><span>Appointments &amp; queue</span><span>Patient records</span><span>Role-based access</span></div>
+          </div>
+          <DashboardPreview />
+        </div>
       </section>
 
-      <section
-        className="container plans-grid"
-        aria-label="Available plans"
-        style={
-          plans.length !== 3
-            ? { gridTemplateColumns: `repeat(${Math.min(plans.length, 4)}, minmax(0, 1fr))` }
-            : undefined
-        }
-      >
-        {plans.map((plan) => {
-          const active = activePlan === plan.name;
-          return (
-            <article className={`plan-card ${plan.recommended ? "featured" : ""}`} key={plan.id}>
-              {plan.recommended && <span className="recommended">Recommended</span>}
-              <h2 className="plan-name">{plan.name} Plan</h2>
-              <p className="plan-summary">{plan.summary}</p>
-              <ul className="plan-features">
-                <li className="plan-feature">
-                  <span className="check">✓</span>
-                  <span>
-                    {plan.limits.doctors} &bull; {plan.limits.receptionists}
-                  </span>
-                </li>
-                {plan.features.slice(0, 7).map((fKey) => {
-                  const def = FEATURE_BY_KEY[fKey];
-                  if (!def) return null;
-                  return (
-                    <li className="plan-feature" key={fKey}>
-                      <span className="check">✓</span>
-                      <span>{def.label}</span>
-                    </li>
-                  );
-                })}
-                {plan.features.length > 7 && (
-                  <li className="plan-feature" style={{ color: "var(--primary)", fontWeight: 700 }}>
-                    <span className="check">+</span>
-                    <span>+{plan.features.length - 7} more features in matrix below</span>
-                  </li>
-                )}
-              </ul>
-              {active ? (
-                <Link className="btn btn-ghost btn-block" href="/admin">
-                  Active in Portal (Open Portal)
-                </Link>
-              ) : (
-                <Link className="btn btn-cta btn-block" href={`/register?plan=${encodeURIComponent(plan.name)}`}>
-                  {activePlan ? "Switch to this plan" : "Select this plan"}
-                </Link>
-              )}
-            </article>
-          );
-        })}
+      <section className="highlights" aria-label="Core capabilities">
+        <div className="container highlight-grid">
+          {[["▦","Appointments"],["♙","Patient records"],["◆","Multiple doctors"],["✎","Prescriptions"],["₹","Payments"],["◷","Reminders"]].map(([icon,title])=>
+            <div className="highlight-item" key={title}><span className="highlight-icon">{icon}</span>{title}</div>
+          )}
+        </div>
       </section>
 
-      <section className="comparison-section">
+      <section className="section features-section">
         <div className="container">
-          <h2>Compare capabilities across every plan</h2>
-          <div className="table-wrap">
-            <table className="comparison-table">
-              <thead>
-                <tr>
-                  <th>Platform Capability</th>
-                  {plans.map((p) => (
-                    <th key={p.id}>{p.name} Plan</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Attending Specialists &amp; Doctors</td>
-                  {plans.map((p) => (
-                    <td key={`${p.id}-doc`}>{p.limits.doctors}</td>
-                  ))}
-                </tr>
-                <tr>
-                  <td>Receptionist &amp; Staff Logins</td>
-                  {plans.map((p) => (
-                    <td key={`${p.id}-rec`}>{p.limits.receptionists}</td>
-                  ))}
-                </tr>
-                <tr>
-                  <td>Pharmacist Access</td>
-                  {plans.map((p) => (
-                    <td key={`${p.id}-pharm`}>{p.limits.pharmacists}</td>
-                  ))}
-                </tr>
-                {EXISTING_FEATURES.map((ef) => (
-                  <tr key={ef.key}>
-                    <td>{ef.label}</td>
-                    {plans.map((p) => {
-                      const has = p.features.includes(ef.key);
-                      return (
-                        <td className={has ? "yes" : "no"} key={`${ef.key}-${p.id}`}>
-                          {has ? "✓" : "—"}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="section-heading">
+            <span className="eyebrow">One connected platform</span>
+            <h2 className="section-title">Everything your clinic needs, organised by workflow.</h2>
+            <p className="section-copy">Move from booking to consultation, prescription, payment and follow-up without disconnected tools or repeated data entry.</p>
+          </div>
+          {features.map(([number,title,description,slug])=>(
+            <div className="feature-row" key={slug}>
+              <div className="feature-content">
+                <span className="pill">Module {number}</span>
+                <h3>{title}</h3>
+                <p>{description}</p>
+                <div className="feature-list">
+                  {slug==="appointments"&&<><span>Online booking</span><span>Calendar management</span><span>Status updates</span><span>Rescheduling</span></>}
+                  {slug==="patients"&&<><span>Patient directory</span><span>Visit history</span><span>Search & filters</span><span>Follow-up tracking</span></>}
+                  {slug==="staff"&&<><span>Multiple doctors</span><span>Doctor schedules</span><span>Staff roles</span><span>Appointment locations</span></>}
+                  {slug==="prescriptions"&&<><span>Digital records</span><span>PDF generation</span><span>Clinic letterhead</span><span>WhatsApp & email</span></>}
+                  {slug==="medicines"&&<><span>Medicine database</span><span>Categories</span><span>Search & filtering</span><span>Excel import</span></>}
+                  {slug==="payments"&&<><span>Payment tracking</span><span>Revenue dashboard</span><span>Daily collection</span><span>Pending payments</span></>}
+                </div>
+                <Link className="link-arrow" href={`/features/${slug}`}>Explore {title} →</Link>
+              </div>
+              <FeaturePreview type={slug}/>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="clients-section" id="clients">
+        <div className="container" aria-label="Clinics using Appointify360">
+          <h2 className="clients-title">Trusted by clinics</h2>
+          <div className="trusted-grid">
+            {clients.map((c) => (
+              <Link key={c.slug} href={`/clients/${c.slug}`} className="trusted-cell" aria-label={`${c.name} case study`}>
+                <div className="trusted-logo">
+                  <ClientBrandPanel clinic={c.slug} className="client-logo-only" />
+                </div>
+                <div className="trusted-meta">
+                  <strong>{c.name}</strong>
+                  <span>{c.meta}</span>
+                </div>
+              </Link>
+            ))}
           </div>
         </div>
       </section>
-    </>
+    </div>
   );
 }

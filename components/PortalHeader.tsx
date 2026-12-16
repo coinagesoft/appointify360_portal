@@ -6,8 +6,12 @@ import { useEffect, useState } from "react";
 import "./PortalHeader.css";
 
 const LINKS = [
-  { href: "/", label: "Plans" },
-  { href: "/super-admin", label: "Super Admin" },
+  { href: "/features", label: "Features" },
+  { href: "/solutions", label: "Solutions" },
+  { href: "/clients", label: "Our clients" },
+  { href: "/integrations", label: "Integrations" },
+  { href: "/pricing", label: "Pricing" },
+  { href: "/faq", label: "FAQ" },
 ];
 
 function LogoMark() {
@@ -70,7 +74,7 @@ export default function PortalHeader() {
           </ul>
           <div className="a360-actions">
             <Link href="/login" className="a360-login" onClick={close}>Log in</Link>
-            <Link href="/register" className="a360-cta" onClick={close}>Request a plan</Link>
+            <Link href="/demo" className="a360-cta" onClick={close}>Book a demo</Link>
           </div>
         </nav>
       </div>

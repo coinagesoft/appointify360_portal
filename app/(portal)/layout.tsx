@@ -1,4 +1,5 @@
-import PortalFooter from "@/components/PortalFooter";
+import "./marketing.css";
+import MarketingFooter from "@/components/marketing/Footer";
 import PortalHeader from "@/components/PortalHeader";
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
@@ -6,7 +7,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     <>
       <PortalHeader />
       <main>{children}</main>
-      <PortalFooter />
+      <div className="marketing-site"><MarketingFooter /></div>
     </>
   );
 }
