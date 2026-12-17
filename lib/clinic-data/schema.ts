@@ -42,6 +42,7 @@ export async function initializeSchema(pool: Pool) {
       doctor_slug VARCHAR(64) NULL,
       doctor_name VARCHAR(255) NULL,
       visit_type VARCHAR(20) NULL,
+      form_responses LONGTEXT NULL,
       created_at VARCHAR(64) NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
@@ -127,6 +128,7 @@ export async function initializeSchema(pool: Pool) {
       sessions LONGTEXT NULL,
       weekly LONGTEXT NULL,
       locations LONGTEXT NULL,
+      booking_form LONGTEXT NULL,
       updated_at VARCHAR(64) NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
@@ -184,12 +186,59 @@ export async function initializeSchema(pool: Pool) {
       updated_at VARCHAR(64) NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS clinic_whatsapp_auth (
+      record_key VARCHAR(512) NOT NULL PRIMARY KEY,
+      encrypted_value LONGTEXT NOT NULL,
+      updated_at VARCHAR(64) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS clinic_staff_directory (
+      id VARCHAR(64) PRIMARY KEY,
+      name VARCHAR(180) NOT NULL,
+      job_title VARCHAR(120) NOT NULL,
+      department VARCHAR(100) NOT NULL DEFAULT '',
+      phone VARCHAR(32) NOT NULL DEFAULT '',
+      email VARCHAR(255) NOT NULL DEFAULT '',
+      employment_type VARCHAR(32) NOT NULL DEFAULT 'Full-time',
+      start_date VARCHAR(16) NOT NULL DEFAULT '',
+      monthly_salary DECIMAL(12,2) NOT NULL DEFAULT 0,
+      status VARCHAR(24) NOT NULL DEFAULT 'Active',
+      notes TEXT NULL,
+      created_at VARCHAR(64) NOT NULL,
+      updated_at VARCHAR(64) NOT NULL,
+      INDEX idx_clinic_staff_status (status),
+      INDEX idx_clinic_staff_department (department)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS clinic_expenses (
+      id VARCHAR(64) PRIMARY KEY,
+      expense_date VARCHAR(16) NOT NULL,
+      category VARCHAR(80) NOT NULL,
+      description VARCHAR(255) NOT NULL,
+      vendor VARCHAR(180) NOT NULL DEFAULT '',
+      amount DECIMAL(12,2) NOT NULL,
+      payment_method VARCHAR(40) NOT NULL DEFAULT 'Bank transfer',
+      payment_status VARCHAR(24) NOT NULL DEFAULT 'Paid',
+      receipt_reference VARCHAR(120) NOT NULL DEFAULT '',
+      notes TEXT NULL,
+      created_by VARCHAR(180) NOT NULL DEFAULT '',
+      created_at VARCHAR(64) NOT NULL,
+      updated_at VARCHAR(64) NOT NULL,
+      INDEX idx_clinic_expenses_date (expense_date),
+      INDEX idx_clinic_expenses_category (category),
+      INDEX idx_clinic_expenses_status (payment_status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 
   await ensureColumn(pool, "appointments", "consultation_type", "VARCHAR(32) NULL");
   await ensureColumn(pool, "appointments", "location", "VARCHAR(255) NULL");
   await ensureColumn(pool, "appointments", "doctor_slug", "VARCHAR(64) NULL");
   await ensureColumn(pool, "appointments", "doctor_name", "VARCHAR(255) NULL");
   await ensureColumn(pool, "appointments", "visit_type", "VARCHAR(20) NULL");
+  await ensureColumn(pool, "appointments", "form_responses", "LONGTEXT NULL");
   await ensureColumn(pool, "prescriptions", "follow_up_date", "VARCHAR(16) NULL");
   await ensureColumn(pool, "prescriptions", "follow_up_instructions", "TEXT NULL");
   await ensureColumn(pool, "prescriptions", "letterhead_json", "LONGTEXT NULL");
@@ -199,6 +248,7 @@ export async function initializeSchema(pool: Pool) {
   await ensureColumn(pool, "clinic_settings", "sessions", "LONGTEXT NULL");
   await ensureColumn(pool, "clinic_settings", "weekly", "LONGTEXT NULL");
   await ensureColumn(pool, "clinic_settings", "locations", "LONGTEXT NULL");
+  await ensureColumn(pool, "clinic_settings", "booking_form", "LONGTEXT NULL");
   await ensureColumn(pool, "doctor_clinic_settings", "weekly", "LONGTEXT NULL");
   await ensureColumn(pool, "doctor_clinic_settings", "locations", "TEXT NULL");
 }

@@ -6,18 +6,18 @@ import { ClinicDataNotFoundError, ClinicDataValidationError } from "./shared";
 import { featureAllowedForClinicSession } from "@/lib/clinic-plan-access";
 import type { ExistingFeatureKey } from "@/lib/super-admin-store";
 
-declare global { var __appointifyClinicDataSchemasV2: Partial<Record<ClinicId, Promise<void>>> | undefined; }
+declare global { var __appointifyClinicDataSchemasV5: Partial<Record<ClinicId, Promise<void>>> | undefined; }
 
 export async function getClinicDataContext() {
   const context = await requireClinicDatabase();
-  globalThis.__appointifyClinicDataSchemasV2 ??= {};
-  const cached = globalThis.__appointifyClinicDataSchemasV2[context.session.clinic];
+  globalThis.__appointifyClinicDataSchemasV5 ??= {};
+  const cached = globalThis.__appointifyClinicDataSchemasV5[context.session.clinic];
   if (!cached) {
     const schema = initializeSchema(context.pool).catch((error) => {
-      delete globalThis.__appointifyClinicDataSchemasV2?.[context.session.clinic];
+      delete globalThis.__appointifyClinicDataSchemasV5?.[context.session.clinic];
       throw error;
     });
-    globalThis.__appointifyClinicDataSchemasV2[context.session.clinic] = schema;
+    globalThis.__appointifyClinicDataSchemasV5[context.session.clinic] = schema;
     await schema;
   } else {
     await cached;

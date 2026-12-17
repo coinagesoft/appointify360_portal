@@ -18,13 +18,15 @@ export type ExistingFeatureKey =
   | "emr_vitals"
   | "emr_history"
   | "emr_visit_notes"
-  | "pathology_workflow";
+  | "pathology_workflow"
+  | "staff_management"
+  | "expense_management";
 
 export interface ExistingFeatureDef {
   key: ExistingFeatureKey;
   label: string;
   shortLabel: string;
-  category: "Core Practice" | "Multi-Doctor & Analytics" | "Pharmacy & Channels" | "EMR, Telehealth & Lab";
+  category: "Core Practice" | "Multi-Doctor & Analytics" | "Pharmacy & Channels" | "EMR, Telehealth & Lab" | "Clinic Operations";
   description: string;
 }
 
@@ -155,6 +157,20 @@ export const EXISTING_FEATURES: ExistingFeatureDef[] = [
     category: "EMR, Telehealth & Lab",
     description: "Sample tracking, overdue turnaround alerts, lab entry & diagnostic reports",
   },
+  {
+    key: "staff_management",
+    label: "Clinic Staff Directory & Workforce",
+    shortLabel: "Staff Management",
+    category: "Clinic Operations",
+    description: "Maintain staff profiles, departments, employment status, and monthly compensation",
+  },
+  {
+    key: "expense_management",
+    label: "Clinic Expenses & Operating Costs",
+    shortLabel: "Expense Management",
+    category: "Clinic Operations",
+    description: "Record, categorize, and review operating expenses and pending payments",
+  },
 ];
 
 export const DEFAULT_CORE_FEATURE_KEYS: ExistingFeatureKey[] = EXISTING_FEATURES
@@ -250,6 +266,8 @@ export const TENANT_TABLES = [
   "doctor_availability",
   "doctor_overrides",
   "staff_users",
+  "clinic_staff_directory",
+  "clinic_expenses",
   "clinic_settings",
 ];
 
@@ -271,6 +289,8 @@ export const DEFAULT_DYNAMIC_PLANS: DynamicPlan[] = [
       "availability_leave",
       "prescriptions_rx",
       "email_reminders",
+      "staff_management",
+      "expense_management",
     ],
   },
   {
@@ -297,6 +317,8 @@ export const DEFAULT_DYNAMIC_PLANS: DynamicPlan[] = [
       "pharmacist_role",
       "whatsapp_reminders",
       "voice_reminders",
+      "staff_management",
+      "expense_management",
     ],
   },
   {
@@ -328,6 +350,8 @@ export const DEFAULT_DYNAMIC_PLANS: DynamicPlan[] = [
       "emr_history",
       "emr_visit_notes",
       "pathology_workflow",
+      "staff_management",
+      "expense_management",
     ],
   },
 ];

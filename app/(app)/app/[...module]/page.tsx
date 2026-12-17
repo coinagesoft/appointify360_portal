@@ -14,6 +14,7 @@ import AdminPaymentsTab from "@/components/admin/tabs/AdminPaymentsTab";
 import AdminAvailabilityTab from "@/components/admin/tabs/AdminAvailabilityTab";
 import AdminMedicinesTab from "@/components/admin/tabs/AdminMedicinesTab";
 import AdminPathologyTab from "@/components/admin/tabs/AdminPathologyTab";
+import AdminOperationsTab from "@/components/admin/tabs/AdminOperationsTab";
 
 function ModuleContent() {
   const params = useParams<{ module: string[] }>();
@@ -153,6 +154,12 @@ function ModuleContent() {
           />
         </>
       );
+
+    case "staff":
+      return <AdminOperationsTab kind="staff" />;
+
+    case "expenses":
+      return <AdminOperationsTab kind="expenses" />;
 
     default:
       return (

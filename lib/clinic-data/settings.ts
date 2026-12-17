@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { ClinicDataValidationError, dateOnly, nowIso, parseJson, text } from "./shared";
 import type { AvailabilityOverride, ClinicDoctorProfile, ClinicSettingsData } from "./shared";
+import { normalizeBookingForm, type BookingFormDefinition } from "@/lib/booking-form";
 
 const DEFAULT_SETTINGS: ClinicSettingsData = {
   slotDuration: 45,
@@ -138,6 +139,25 @@ export async function saveClinicSettings(
     );
   }
   return settings;
+}
+
+export async function getClinicBookingForm(pool: Pool): Promise<BookingFormDefinition> {
+  const [rows] = await pool.execute<RowDataPacket[]>("SELECT booking_form FROM clinic_settings WHERE id = 1 LIMIT 1");
+  const raw = rows[0]?.booking_form;
+  if (typeof raw !== "string" || !raw) return normalizeBookingForm(null);
+  try { return normalizeBookingForm(JSON.parse(raw)); }
+  catch { return normalizeBookingForm(null); }
+}
+
+export async function saveClinicBookingForm(pool: Pool, input: unknown): Promise<BookingFormDefinition> {
+  const form = normalizeBookingForm(input);
+  await pool.execute(
+    `INSERT INTO clinic_settings (id, slot_duration, buffer_time, sessions, weekly, locations, booking_form, updated_at)
+     VALUES (1, 45, 0, NULL, NULL, NULL, ?, ?)
+     ON DUPLICATE KEY UPDATE booking_form = VALUES(booking_form), updated_at = VALUES(updated_at)`,
+    [JSON.stringify(form), nowIso()]
+  );
+  return form;
 }
 
 export async function listAvailabilityOverrides(pool: Pool, doctorSlug?: string) {

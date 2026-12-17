@@ -110,6 +110,13 @@ function appointmentFromInput(input: Record<string, unknown>): Appointment {
   if (!Number.isFinite(amount) || amount < 0) {
     throw new ClinicDataValidationError("A valid consultation fee is required.");
   }
+  const formResponses = Array.isArray(input.formResponses) ? input.formResponses.slice(0, 12).flatMap((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const response = entry as Record<string, unknown>;
+    const label = text(response.label, 80);
+    const value = text(response.value, 2000);
+    return label && value ? [{ label, value }] : [];
+  }) : undefined;
   const consultationMode = text(input.consultationMode, 40);
   if (!["In-Clinic (Offline)", "Online Video (Google Meet)"].includes(consultationMode)) {
     throw new ClinicDataValidationError("A valid consultation mode is required.");
@@ -134,6 +141,7 @@ function appointmentFromInput(input: Record<string, unknown>): Appointment {
     paymentMethod: method as Appointment["paymentMethod"],
     fee: amount,
     notes: text(input.notes, 4000),
+    formResponses,
     reason: text(input.reason, 255) || (input.visitType === "Follow-up" ? "Follow-up" : "Consultation"),
     location: text(input.location, 255) || undefined,
     createdAt: text(input.createdAt, 64) || nowIso(),
@@ -163,8 +171,8 @@ export async function saveAppointment(
       `INSERT INTO appointments (
         id, full_name, phone, email, age, reason, appointment_date, appointment_time,
         message, meet_link, status, payment_status, amount, payment_method, payment_id,
-        paid_at, notes, consultation_type, location, doctor_slug, doctor_name, visit_type, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        paid_at, notes, consultation_type, location, doctor_slug, doctor_name, visit_type, created_at, form_responses
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         full_name = VALUES(full_name), phone = VALUES(phone), email = VALUES(email),
         age = VALUES(age), reason = VALUES(reason), appointment_date = VALUES(appointment_date),
@@ -173,7 +181,7 @@ export async function saveAppointment(
         amount = VALUES(amount), payment_method = VALUES(payment_method), payment_id = VALUES(payment_id),
         paid_at = VALUES(paid_at), notes = VALUES(notes), consultation_type = VALUES(consultation_type),
         location = VALUES(location), doctor_slug = VALUES(doctor_slug), doctor_name = VALUES(doctor_name),
-        visit_type = VALUES(visit_type)`,
+        visit_type = VALUES(visit_type), form_responses = COALESCE(VALUES(form_responses), form_responses)`,
       [
         appointment.id,
         appointment.patientName,
@@ -198,6 +206,7 @@ export async function saveAppointment(
         appointment.doctorName || null,
         appointment.visitType === "Follow-up" ? "follow_up" : "first",
         appointmentCreatedAt,
+        appointment.formResponses ? JSON.stringify(appointment.formResponses) : null,
       ]
     );
     await syncPatientAndPayment(connection, appointment);

@@ -35,7 +35,7 @@ interface AdminPatientsTabProps {
   medicines: MedicineInventoryItem[];
   onAddPatient: (patient: PatientRecord) => Promise<boolean>;
   onUpdatePatient: (updated: PatientRecord) => Promise<boolean>;
-  onSavePrescription: (prescription: PrescriptionRecord) => Promise<boolean>;
+  onSavePrescription: (prescription: PrescriptionRecord, options?: { sendWhatsApp?: boolean }) => Promise<false | { saved: true; emailSent: boolean; emailError?: string; whatsappSent?: boolean; whatsappError?: string }>;
 }
 
 const TODAY = new Date();
@@ -854,15 +854,17 @@ export default function AdminPatientsTab({
           patientAge={rxPatient.age}
           patientGender={rxPatient.gender}
           onClose={() => setRxPatient(null)}
-          onSave={async (rx) => {
-            const saved = await onSavePrescription(rx);
-            if (saved) {
+          onSave={async (rx, options) => {
+            const result = await onSavePrescription(rx, options);
+            if (result && (options?.sendWhatsApp ? result.whatsappSent : result.emailSent)) {
               setRxPatient(null);
-              showToast(`Prescription saved for ${rx.patientName}`);
-            } else {
+              showToast(options?.sendWhatsApp
+                ? `Prescription PDF sent to ${rx.patientName} by WhatsApp${result.emailSent ? " and email" : ""}`
+                : `Prescription saved and emailed to ${rx.patientEmail}`);
+            } else if (!result) {
               showToast("Could not save prescription.");
             }
-            return saved;
+            return result;
           }}
         />
       )}

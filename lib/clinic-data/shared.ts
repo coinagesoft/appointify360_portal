@@ -52,6 +52,7 @@ export interface AppointmentRow extends RowDataPacket {
   doctor_slug: string | null;
   doctor_name: string | null;
   visit_type: string | null;
+  form_responses: string | null;
   created_at: string;
 }
 
@@ -109,6 +110,15 @@ export function mapAppointment(row: AppointmentRow): Appointment {
     row.consultation_type === "offline" ||
     (!row.meet_link && row.payment_method === "Cash");
 
+  let formResponses: { label: string; value: string }[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.form_responses || "[]");
+    if (Array.isArray(parsed)) formResponses = parsed.flatMap((entry) =>
+      entry && typeof entry === "object" && typeof entry.label === "string" && typeof entry.value === "string"
+        ? [{ label: entry.label, value: entry.value }]
+        : []
+    );
+  } catch { /* Legacy and malformed rows simply have no form responses. */ }
   return {
     id: row.id,
     date: dateOnly(row.appointment_date),
@@ -127,6 +137,7 @@ export function mapAppointment(row: AppointmentRow): Appointment {
     paymentMethod: (row.payment_method || undefined) as Appointment["paymentMethod"],
     fee: Number(row.amount) || 0,
     notes: row.notes || row.message || "",
+    formResponses,
     reason: row.reason || "",
     location: row.location || undefined,
     createdAt: row.created_at ? String(row.created_at) : undefined,

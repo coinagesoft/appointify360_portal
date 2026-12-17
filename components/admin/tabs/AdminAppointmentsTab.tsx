@@ -74,9 +74,9 @@ interface AdminAppointmentsTabProps {
   currentUserDoctorSlug?: string | null;
   onCreatePatient: (patient: PatientRecord) => Promise<PatientRecord | null>;
   onUpdatePatient: (updated: PatientRecord) => Promise<boolean>;
-  onSavePrescription: (prescription: PrescriptionRecord) => Promise<boolean>;
+  onSavePrescription: (prescription: PrescriptionRecord, options?: { sendWhatsApp?: boolean }) => Promise<false | { saved: true; emailSent: boolean; emailError?: string; whatsappSent?: boolean; whatsappError?: string }>;
   onUpdateAppointment: (updated: Appointment) => Promise<boolean>;
-  onAddAppointment: (newAppt: Appointment) => Promise<boolean>;
+  onAddAppointment: (newAppt: Appointment) => Promise<boolean | { saved: true; emailSent: boolean; emailError?: string; smsSent: boolean; smsError?: string; whatsappSent?: boolean; whatsappError?: string }>;
   onDeleteAppointment: (id: string) => Promise<boolean>;
 }
 
@@ -166,7 +166,8 @@ export default function AdminAppointmentsTab({
           appt.patientPhone.includes(q) ||
           appt.doctorName.toLowerCase().includes(q) ||
           (appt.visitType && appt.visitType.toLowerCase().includes(q)) ||
-          (appt.notes && appt.notes.toLowerCase().includes(q));
+          (appt.notes && appt.notes.toLowerCase().includes(q)) ||
+          (appt.formResponses || []).some((response) => `${response.label} ${response.value}`.toLowerCase().includes(q));
         if (!matches) return false;
       }
       if (modeFilter === "online" && !appt.consultationMode.includes("Online")) return false;
@@ -561,6 +562,9 @@ export default function AdminAppointmentsTab({
                               &ldquo;{appt.notes}&rdquo;
                             </p>
                           )}
+                          {!!appt.formResponses?.length && <p className="cell-form-response" title={appt.formResponses.map((response) => `${response.label}: ${response.value}`).join("\n")}>
+                            Form answers: {appt.formResponses.slice(0, 2).map((response) => `${response.label}: ${response.value}`).join(" · ")}{appt.formResponses.length > 2 ? ` · +${appt.formResponses.length - 2} more` : ""}
+                          </p>}
                         </td>
 
                         <td>
@@ -715,7 +719,18 @@ export default function AdminAppointmentsTab({
             const saved = await onAddAppointment(newAppt);
             if (saved) {
               setShowBookModal(false);
-              showToast(`Appointment booked for ${newAppt.patientName}`);
+              if (typeof saved === "boolean") {
+                showToast(`Appointment booked for ${newAppt.patientName}`);
+              } else {
+                const failures = [
+                  !saved.emailSent ? `email failed: ${saved.emailError || "check MSG91 settings"}` : "",
+                  !saved.smsSent ? `SMS failed: ${saved.smsError || "check MSG91 settings"}` : "",
+                  !saved.whatsappSent ? `WhatsApp failed: ${saved.whatsappError || "connect the clinic number"}` : "",
+                ].filter(Boolean);
+                showToast(failures.length
+                  ? `Appointment booked; ${failures.join("; ")}`
+                  : `Appointment booked for ${newAppt.patientName}; email, SMS and WhatsApp sent.`);
+              }
             } else {
               showToast("Could not save appointment.");
             }
@@ -742,16 +757,18 @@ export default function AdminAppointmentsTab({
             setRxTarget(null);
             setRxAllergies([]);
           }}
-          onSave={async (rx) => {
-            const saved = await onSavePrescription(rx);
-            if (saved) {
+          onSave={async (rx, options) => {
+            const result = await onSavePrescription(rx, options);
+            if (result && (options?.sendWhatsApp ? result.whatsappSent : result.emailSent)) {
               setRxTarget(null);
               setRxAllergies([]);
-              showToast(`Prescription saved for ${rx.patientName}`);
-            } else {
+              showToast(options?.sendWhatsApp
+                ? `Prescription PDF sent to ${rx.patientName} by WhatsApp${result.emailSent ? " and email" : ""}`
+                : `Prescription saved and emailed to ${rx.patientEmail}`);
+            } else if (!result) {
               showToast("Could not save prescription.");
             }
-            return saved;
+            return result;
           }}
         />
       )}

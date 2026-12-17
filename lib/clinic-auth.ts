@@ -174,6 +174,26 @@ function getPool(clinic: ClinicId): Pool {
   return pool;
 }
 
+export function createConfiguredClinicPoolForPublicBooking(clinic: ClinicId): Pool | null {
+  const config = getClinicRegistry().get(clinic);
+  if (!config) return null;
+  const host = process.env[`${config.envPrefix}_DB_HOST`]?.trim();
+  const portValue = process.env[`${config.envPrefix}_DB_PORT`]?.trim() || "3306";
+  const user = process.env[`${config.envPrefix}_DB_USER`]?.trim();
+  const password = process.env[`${config.envPrefix}_DB_PASSWORD`];
+  const database = process.env[`${config.envPrefix}_DB_NAME`]?.trim();
+  const missing = [
+    !host && `${config.envPrefix}_DB_HOST`,
+    !user && `${config.envPrefix}_DB_USER`,
+    !password && `${config.envPrefix}_DB_PASSWORD`,
+    !database && `${config.envPrefix}_DB_NAME`,
+  ].filter((value): value is string => Boolean(value));
+  if (missing.length) throw new ClinicAuthConfigurationError(`Missing database settings: ${missing.join(", ")}`);
+  const port = Number(portValue);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ClinicAuthConfigurationError(`${config.envPrefix}_DB_PORT must be a valid port.`);
+  return createPool({ host, port, user, password, database, waitForConnections: true, connectionLimit: 2, connectTimeout: 7000, charset: "utf8mb4" });
+}
+
 function getManagedPool(clinic: ClinicId, connection: NonNullable<Awaited<ReturnType<typeof getManagedClientDatabaseById>>>): Pool {
   globalThis.__appointifyManagedClinicPools ??= {};
   const cachedPool = globalThis.__appointifyManagedClinicPools[clinic];
@@ -191,6 +211,13 @@ function getManagedPool(clinic: ClinicId, connection: NonNullable<Awaited<Return
   });
   globalThis.__appointifyManagedClinicPools[clinic] = pool;
   return pool;
+}
+
+export async function getManagedClinicPoolByClientId(clientId: string) {
+  const connection = await getManagedClientDatabaseById(clientId);
+  if (!connection || !isClientSubscriptionAccessible(connection.client)) return null;
+  const clinic = managedClinicSessionId(connection.client.id);
+  return { clinic, pool: getManagedPool(clinic, connection) };
 }
 
 async function derivePassword(password: string, salt: Buffer, keyLength: number) {
@@ -256,11 +283,12 @@ export async function createConfiguredClinicUser(input: {
 }) {
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
-  const role = input.role.trim().toLowerCase();
+  const roleValue = input.role.trim().toLowerCase();
+  if (!VALID_ROLES.has(roleValue as AdminRole)) throw new Error("Choose a valid user role.");
+  const role = roleValue as AdminRole;
   const title = (input.title || "").trim().slice(0, 255);
   if (!name || name.length > 255) throw new Error("Enter a name up to 255 characters.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255) throw new Error("Enter a valid email address.");
-  if (!VALID_ROLES.has(role)) throw new Error("Choose a valid user role.");
   if (input.password.length < 8 || input.password.length > 1024) throw new Error("Password must contain at least 8 characters.");
   const id = randomUUID();
   const doctorSlug = role === "doctor"

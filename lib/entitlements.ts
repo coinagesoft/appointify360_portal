@@ -72,11 +72,14 @@ export const PLAN_ENTITLEMENTS: Record<string, PlanFeatures> = {
 export const moduleRegistry = [
   { id: "overview", label: "Overview & Analytics", href: "/admin", icon: "grid", roles: ["Doctor"] },
   { id: "appointments", label: "Appointments & Queue", href: "/admin/appointments", icon: "calendar", roles: ["Doctor", "Receptionist"], feature: "appointments_queue" },
+  { id: "booking-form", label: "Online Booking Form", href: "/admin/booking-form", icon: "calendar", roles: ["Doctor"], feature: "appointments_queue" },
   { id: "patients", label: "Patients Directory", href: "/admin/patients", icon: "users", roles: ["Doctor", "Receptionist"], feature: "patients_directory" },
   { id: "payments", label: "Payments & Billing", href: "/admin/payments", icon: "card", roles: ["Doctor", "Receptionist"], feature: "payments_billing" },
   { id: "availability", label: "Doctor Availability", href: "/admin/availability", icon: "clock", roles: ["Doctor"], feature: "availability_leave" },
   { id: "medicines", label: "Medicines & Inventory", href: "/admin/medicines", icon: "pill", roles: ["Doctor", "Pharmacist"], feature: "pharmacy_inventory" },
   { id: "pathology", label: "Pathology & Biopsy", href: "/admin/pathology", icon: "lab", roles: ["Doctor", "Receptionist"], feature: "pathology_workflow" },
+  { id: "staff", label: "Staff Management", href: "/admin/staff", icon: "users", roles: ["Doctor"], feature: "staff_management" },
+  { id: "expenses", label: "Expenses", href: "/admin/expenses", icon: "card", roles: ["Doctor"], feature: "expense_management" },
 ] as const;
 
 export const MODULE_FEATURES = Object.fromEntries(

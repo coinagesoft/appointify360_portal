@@ -50,14 +50,14 @@ export default function PlansPage() {
               {plan.recommended && <span className="recommended">Recommended</span>}
               <h2 className="plan-name">{plan.name} Plan</h2>
               <p className="plan-summary">{plan.summary}</p>
-              <ul className="plan-features">
+              <ul className="plan-features" tabIndex={0} aria-label={`${plan.name} plan features`}>
                 <li className="plan-feature">
                   <span className="check">✓</span>
                   <span>
                     {plan.limits.doctors} &bull; {plan.limits.receptionists}
                   </span>
                 </li>
-                {plan.features.slice(0, 7).map((fKey) => {
+                {plan.features.map((fKey) => {
                   const def = FEATURE_BY_KEY[fKey];
                   if (!def) return null;
                   return (
@@ -67,12 +67,6 @@ export default function PlansPage() {
                     </li>
                   );
                 })}
-                {plan.features.length > 7 && (
-                  <li className="plan-feature" style={{ color: "var(--primary)", fontWeight: 700 }}>
-                    <span className="check">+</span>
-                    <span>+{plan.features.length - 7} more features in matrix below</span>
-                  </li>
-                )}
               </ul>
               {active ? (
                 <Link className="btn btn-ghost btn-block" href="/admin">

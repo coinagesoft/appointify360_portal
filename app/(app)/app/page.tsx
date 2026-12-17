@@ -112,15 +112,17 @@ export default function OverviewPage() {
             setRxAllergies([]);
           }}
           onSave={async (rx) => {
-            if (!(await data.savePrescription(rx))) {
+            const result = await data.savePrescription(rx);
+            if (!result) {
               showToast("The prescription could not be saved. Check the error message and try again.");
               return false;
             }
+            if (!result.emailSent) return result;
             setRxTarget(null);
             setRxVitals(undefined);
             setRxAllergies([]);
-            showToast(`Prescription saved for ${rx.patientName}`);
-            return true;
+            showToast(`Prescription saved and emailed to ${rx.patientEmail}`);
+            return result;
           }}
         />
       )}

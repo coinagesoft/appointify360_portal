@@ -135,7 +135,7 @@ interface PrescriptionModalProps {
   latestVitals?: VitalsRecord;
   medicineOptions: MedicineInventoryItem[];
   onClose: () => void;
-  onSave: (prescription: PrescriptionRecord) => Promise<boolean>;
+  onSave: (prescription: PrescriptionRecord, options?: { sendWhatsApp?: boolean }) => Promise<false | { saved: true; emailSent: boolean; emailError?: string; whatsappSent?: boolean; whatsappError?: string }>;
 }
 
 export default function PrescriptionModal({
@@ -308,7 +308,7 @@ export default function PrescriptionModal({
     onClose();
   }
 
-  async function handleSave() {
+  async function handleSave(options: { sendWhatsApp?: boolean } = {}) {
     if (!patientName.trim() || !patientPhone.trim() || !patientEmail.trim() || !diagnosis.trim()) {
       setToastMessage("Patient name, phone, email, and diagnosis are required.");
       return;
@@ -360,28 +360,20 @@ export default function PrescriptionModal({
     };
 
     try {
-      const saved = await onSave(prescription);
-      if (!saved) setToastMessage("The prescription could not be saved. Please try again.");
+      const result = await onSave(prescription, options);
+      if (!result) setToastMessage("The prescription could not be saved. Please try again.");
+      else {
+        const failures = [
+          !result.emailSent ? `email failed: ${result.emailError || "check MSG91 settings"}` : "",
+          options.sendWhatsApp && !result.whatsappSent ? `WhatsApp failed: ${result.whatsappError || "check clinic connection"}` : "",
+        ].filter(Boolean);
+        setToastMessage(failures.length
+          ? `Prescription saved, but ${failures.join("; ")}`
+          : options.sendWhatsApp ? "Prescription saved and sent by email and WhatsApp." : "Prescription saved and emailed.");
+      }
     } finally {
       setSaving(false);
     }
-  }
-
-  function prescriptionText() {
-    const medicineText = items.map((item) =>
-      `${item.name}${item.potency ? ` (${item.potency})` : ""}: ${item.dosageSchedule}, ${item.timing}, ${item.duration}, Qty ${item.quantity}${item.instructions ? ` — ${item.instructions}` : ""}`
-    ).join("\n");
-    return [
-      `Prescription for ${patientName}`,
-      `Date: ${displayDate(prescriptionDate)}`,
-      `Diagnosis: ${diagnosis || "Not entered"}`,
-      medicineText ? `Medicines:\n${medicineText}` : "",
-      dietAdvice ? `Advice: ${dietAdvice}` : "",
-      followUpInstructions ? `Follow-up: ${followUpInstructions}` : "",
-      followUpDate ? `Follow-up date: ${displayDate(followUpDate)}` : "",
-      `Prescriber: ${letterhead.doctorName || doctorName}`,
-      `Clinic: ${letterhead.clinicName || clinicName}`,
-    ].filter(Boolean).join("\n\n");
   }
 
   function triggerShare(platform: "WhatsApp" | "Email") {
@@ -390,7 +382,6 @@ export default function PrescriptionModal({
       setToastMessage("Add the diagnosis and at least one medicine before sharing.");
       return;
     }
-    const body = prescriptionText();
     if (platform === "WhatsApp") {
       let phone = patientPhone.replace(/\D/g, "");
       if (phone.length === 10) phone = `91${phone}`;
@@ -398,19 +389,16 @@ export default function PrescriptionModal({
         setToastMessage("Add a valid patient phone number before sharing.");
         return;
       }
-      const opened = window.open(`https://wa.me/${phone}?text=${encodeURIComponent(body)}`, "_blank", "noopener,noreferrer");
-      setToastMessage(opened
-        ? "WhatsApp opened. Attach the PDF there if needed."
-        : "Please allow pop-ups to open WhatsApp.");
+      setToastMessage("Saving the prescription and sending its PDF from the clinic WhatsApp…");
+      void handleSave({ sendWhatsApp: true });
       return;
     }
     if (!patientEmail.trim()) {
       setToastMessage("Add a patient email address before sharing.");
       return;
     }
-    const subject = `Prescription for ${patientName}`;
-    window.location.href = `mailto:${patientEmail.trim()}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${body}\n\nAttach the PDF created using Print / Save as PDF.`)}`;
-    setToastMessage("Email opened. Attach the PDF before sending.");
+    setToastMessage("Saving prescription and emailing the PDF...");
+    void handleSave();
   }
 
   function printPrescription() {
@@ -862,7 +850,7 @@ export default function PrescriptionModal({
               )}
             </span>
 
-            <button type="button" className="rx-btn rx-btn-primary" onClick={handleSave} disabled={saving} title="Ctrl + Enter">
+            <button type="button" className="rx-btn rx-btn-primary" onClick={() => void handleSave()} disabled={saving} title="Ctrl + Enter">
               <IconCheck size={16} /> {saving ? "Saving…" : "Save prescription"}
             </button>
           </div>

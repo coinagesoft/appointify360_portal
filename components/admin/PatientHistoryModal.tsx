@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Appointment,
   MedicalHistory,
@@ -25,6 +25,28 @@ function displayDate(value: string) {
     dateStyle: "medium",
     timeZone: "Asia/Kolkata",
   }).format(parsed);
+}
+
+function initialsOf(name: string) {
+  const parts = name
+    .replace(/^dr\.?\s+/i, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!parts.length) return "DR";
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
+function plainPreview(value: string, max = 110) {
+  const text = value
+    .replace(/\r?\n+/g, " ")
+    .replace(/(\*\*|__|`|^#{1,3}\s+)/g, "")
+    .replace(/(^|\s)[*_•-](?=\S)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
 }
 
 type MedicalHistoryDraft = {
@@ -60,6 +82,209 @@ const NOTE_TEMPLATES = {
 
 function isNoteTemplate(value: string): value is keyof typeof NOTE_TEMPLATES {
   return Object.prototype.hasOwnProperty.call(NOTE_TEMPLATES, value);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Scoped styles for the Doctor Notes summary (phn-* classes).        */
+/*  Self-contained so it does not depend on the global stylesheet.     */
+/* ------------------------------------------------------------------ */
+const NOTES_CSS = `
+.phn-btn{white-space:nowrap;border:1px solid #cfe0ff;background:#fff;color:#0060d0;font-weight:700;font-size:12.5px;border-radius:8px;padding:7px 14px;cursor:pointer}
+.phn-btn:hover{background:#eef4ff}
+
+
+.phn-list{display:flex;flex-direction:column;gap:12px;width:100%;margin-top:4px}
+.phn-card{border:1px solid #d9e2ef;border-radius:10px;background:#fff;overflow:hidden}
+.phn-card.open{border-color:#9ec2ff;box-shadow:0 2px 10px rgba(29,111,242,.08)}
+.phn-card-head{display:flex;align-items:center;gap:8px;padding-right:12px}
+.phn-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:13px 16px;background:transparent;border:0;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.phn-toggle:hover{background:#f7faff}
+.phn-toggle:focus-visible{outline:2px solid #1d6ff2;outline-offset:-2px}
+.phn-chev{flex:none;width:18px;height:18px;color:#64748b;transition:transform .15s}
+.phn-card.open .phn-chev{transform:rotate(90deg);color:#1d6ff2}
+.phn-card-main{min-width:0;flex:1;display:block}
+.phn-card-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.phn-card-date{font-size:14px;font-weight:700;color:#0a1f4d}
+.phn-card-doc{font-size:12.5px;color:#64748b}
+.phn-preview{display:block;margin-top:3px;font-size:12.5px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phn-card.open .phn-preview{display:none}
+.phn-status{font-size:11px;font-weight:700;border-radius:999px;padding:2px 9px;text-transform:capitalize}
+.phn-status.final{background:#dcfce7;color:#166534}
+.phn-status.draft{background:#fef3c7;color:#92400e}
+
+.phn-actions{display:flex;gap:6px;flex:none}
+.phn-edit-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid #cfe0ff;background:#fff;color:#0060d0;font-weight:700;font-size:12px;border-radius:7px;padding:5px 11px;cursor:pointer}
+.phn-edit-btn:hover{background:#eef4ff}
+.phn-del-btn{display:inline-grid;place-items:center;width:30px;height:30px;border:1px solid #fecdd3;background:#fff;color:#be123c;border-radius:7px;cursor:pointer}
+.phn-del-btn:hover{background:#fff1f2}
+
+.phn-card-body{padding:2px 20px 16px 46px;border-top:1px solid #eef2f7}
+.phn-card:not(.open) .phn-card-body{display:none}
+.phn-row{max-width:980px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;padding:11px 0;border-top:1px solid #eef2f7}
+.phn-card-body>.phn-row:first-child{border-top:0}
+.phn-row-label{font-size:12.5px;font-weight:700;color:#475569;padding-top:1px}
+.phn-row.internal{margin-top:8px;padding:11px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:7px}
+.phn-row.internal .phn-row-label{color:#92400e}
+
+.phn-text{font-size:13.5px;line-height:1.65;color:#1e2a47;overflow-wrap:anywhere}
+.phn-text strong{color:#0a1f4d}
+.phn-text code{background:#eef2f7;border-radius:4px;padding:1px 5px;font-size:12.5px}
+.phn-heading{display:block;font-size:14px;margin-top:2px}
+.phn-para{margin:0}
+.phn-spacer{height:6px}
+.phn-li{display:flex;gap:8px;margin:2px 0}
+.phn-li>span{flex:none;min-width:16px;color:#1d6ff2;font-weight:700}
+.phn-empty-text{font-size:13px;color:#94a3b8;font-style:italic}
+
+.phn-amend{margin-top:10px;border:1px dashed #cfe0ff;border-radius:8px;padding:9px 13px}
+.phn-amend summary{cursor:pointer;font-size:12.5px;font-weight:700;color:#0060d0}
+.phn-amend p{margin:10px 0 0;font-size:12.5px;line-height:1.55;color:#334155}
+
+
+.phn-empty{display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center;padding:42px 20px}
+.phn-empty strong{color:#0a1f4d;font-size:15px}
+.phn-empty span{font-size:13px;color:#64748b}
+
+@media (max-width:680px){
+  .phn-card-head{flex-wrap:wrap;padding:0 12px 10px 0}
+  .phn-actions{margin-left:46px}
+  .phn-card-body{padding-left:16px}
+  .phn-row{grid-template-columns:1fr;gap:4px}
+}
+@media print{
+  .phn-actions,.phn-btn,.phn-chev{display:none !important}
+  .phn-card{break-inside:avoid}
+  .phn-card:not(.open) .phn-card-body{display:block !important}
+  .phn-preview{display:none !important}
+}
+`;
+
+function renderNoteSummary(value: string) {
+  if (!value.trim()) return <span className="phn-empty-text">Nothing entered.</span>;
+  const renderInline = (line: string, keyPrefix: string) => {
+    const tokenPattern = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|`[^`]+`)/g;
+    return line.split(tokenPattern).filter(Boolean).map((part, index) => {
+      const key = `${keyPrefix}-${index}`;
+      if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) {
+        return <strong key={key}>{part.slice(2, -2)}</strong>;
+      }
+      if ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_"))) {
+        return <em key={key}>{part.slice(1, -1)}</em>;
+      }
+      if (part.startsWith("`") && part.endsWith("`")) return <code key={key}>{part.slice(1, -1)}</code>;
+      return <React.Fragment key={key}>{part}</React.Fragment>;
+    });
+  };
+
+  return (
+    <div className="phn-text">
+      {value.split(/\r?\n/).map((rawLine, lineIndex) => {
+        const line = rawLine.trim();
+        if (!line) return <div className="phn-spacer" key={`line-${lineIndex}`} />;
+        const heading = line.match(/^#{1,3}\s+(.+)$/);
+        if (heading) {
+          return (
+            <strong className="phn-heading" key={`line-${lineIndex}`}>
+              {renderInline(heading[1], `heading-${lineIndex}`)}
+            </strong>
+          );
+        }
+        const bullet = line.match(/^(?:[-*•])\s+(.+)$/);
+        const numbered = line.match(/^\d+[.)]\s+(.+)$/);
+        if (bullet || numbered) {
+          const marker = numbered ? `${numbered[0].match(/^\d+/)?.[0]}.` : "•";
+          return (
+            <div className="phn-li" key={`line-${lineIndex}`}>
+              <span>{marker}</span>
+              <div>{renderInline((bullet || numbered)![1], `item-${lineIndex}`)}</div>
+            </div>
+          );
+        }
+        return (
+          <div className="phn-para" key={`line-${lineIndex}`}>
+            {renderInline(line, `paragraph-${lineIndex}`)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ClinicalNoteEditor({
+  id,
+  label,
+  value,
+  onChange,
+  placeholder,
+  rows,
+  required = false,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  rows: number;
+  required?: boolean;
+}) {
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+
+  function applyFormatting(format: "bold" | "italic" | "bullet" | "numbered") {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const selected = value.slice(start, end);
+    let before = "";
+    let after = "";
+    let replacement = selected;
+    if (format === "bold") {
+      before = "**";
+      after = "**";
+      replacement = selected || "bold text";
+    } else if (format === "italic") {
+      before = "_";
+      after = "_";
+      replacement = selected || "italic text";
+    } else {
+      replacement = (selected || "List item").split("\n").map((line, index) => {
+        const marker = format === "bullet" ? "• " : `${index + 1}. `;
+        return `${marker}${line}`;
+      }).join("\n");
+    }
+    const nextValue = `${value.slice(0, start)}${before}${replacement}${after}${value.slice(end)}`;
+    onChange(nextValue);
+    const selectionStart = start + before.length;
+    const selectionEnd = selectionStart + replacement.length;
+    window.requestAnimationFrame(() => {
+      editor.focus();
+      editor.setSelectionRange(selectionStart, selectionEnd);
+    });
+  }
+
+  return (
+    <div className="patient-history-editor-field">
+      <label htmlFor={id}>{label}{required ? " *" : ""}</label>
+      <div className="patient-history-editor-toolbar" role="toolbar" aria-label={`${label} formatting`}>
+        <button type="button" onClick={() => applyFormatting("bold")} aria-label="Bold"><strong>B</strong></button>
+        <button type="button" onClick={() => applyFormatting("italic")} aria-label="Italic"><em>I</em></button>
+        <span aria-hidden="true" />
+        <button type="button" onClick={() => applyFormatting("bullet")} aria-label="Bulleted list">• List</button>
+        <button type="button" onClick={() => applyFormatting("numbered")} aria-label="Numbered list">1. List</button>
+      </div>
+      <textarea
+        ref={editorRef}
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        rows={rows}
+        required={required}
+        className="patient-history-rich-editor"
+        spellCheck
+      />
+    </div>
+  );
 }
 
 function toMedicalHistoryDraft(history: MedicalHistory): MedicalHistoryDraft {
@@ -172,6 +397,7 @@ export default function PatientHistoryModal({
   const [treatment, setTreatment] = useState("");
   const [internalDoctorNotes, setInternalDoctorNotes] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [openNotes, setOpenNotes] = useState<string[]>([]);
 
   function startEditingHistory() {
     setHistoryDraft(toMedicalHistoryDraft(patient.medicalHistory));
@@ -208,6 +434,21 @@ export default function PatientHistoryModal({
     return hasFeature("appointments_queue");
   });
   const selectedTab = visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : visibleTabs[0]?.id;
+  const sortedVisitNotes = [...patient.visitNotes].sort(
+    (left, right) => (new Date(right.date).getTime() || 0) - (new Date(left.date).getTime() || 0)
+  );
+
+  function toggleNote(id: string) {
+    setOpenNotes((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    );
+  }
+
+  function toggleAllNotes() {
+    setOpenNotes((current) =>
+      current.length >= sortedVisitNotes.length ? [] : sortedVisitNotes.map((note) => note.id)
+    );
+  }
 
   function notesForAppointment(appointment: Appointment) {
     const visitDate = displayDate(appointment.date);
@@ -215,6 +456,18 @@ export default function PatientHistoryModal({
     return patient.visitNotes.filter((note) =>
       note.appointmentId === appointment.id || (!note.appointmentId && dateIsUnique && note.date === visitDate)
     );
+  }
+
+  function resetVitalsFields() {
+    setBpSys("");
+    setBpDia("");
+    setPulse("");
+    setTemp("");
+    setSpO2("");
+    setRespiratoryRate("");
+    setWeight("");
+    setHeight("");
+    setSugar("");
   }
 
   async function handleSaveVitals(e: React.FormEvent) {
@@ -269,15 +522,7 @@ export default function PatientHistoryModal({
     }
     setShowAddVitals(false);
     setEditingVitalsId(null);
-    setBpSys("");
-    setBpDia("");
-    setPulse("");
-    setTemp("");
-    setSpO2("");
-    setRespiratoryRate("");
-    setWeight("");
-    setHeight("");
-    setSugar("");
+    resetVitalsFields();
   }
 
   function editVitals(record: VitalsRecord) {
@@ -310,29 +555,13 @@ export default function PatientHistoryModal({
   function cancelVitalsEdit() {
     setShowAddVitals(false);
     setEditingVitalsId(null);
-    setBpSys("");
-    setBpDia("");
-    setPulse("");
-    setTemp("");
-    setSpO2("");
-    setRespiratoryRate("");
-    setWeight("");
-    setHeight("");
-    setSugar("");
+    resetVitalsFields();
     setSaveError("");
   }
 
   function beginVitalsEntry() {
     setEditingVitalsId(null);
-    setBpSys("");
-    setBpDia("");
-    setPulse("");
-    setTemp("");
-    setSpO2("");
-    setRespiratoryRate("");
-    setWeight("");
-    setHeight("");
-    setSugar("");
+    resetVitalsFields();
     setSaveError("");
     setShowAddVitals(true);
   }
@@ -373,18 +602,29 @@ export default function PatientHistoryModal({
     setInternalDoctorNotes(note.internalDoctorNotes || "");
     setSaveError("");
     setShowAddNote(true);
+    window.requestAnimationFrame(() => {
+      document.querySelector(".patient-history-note-form")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
   }
 
-  async function deleteDraftNote(note: VisitNote) {
-    if ((note.status || "final") !== "draft") return;
-    if (!window.confirm("Delete this draft clinical note?")) return;
+  async function deleteVisitNote(note: VisitNote) {
+    const isDraft = (note.status || "final") === "draft";
+    const prompt = isDraft
+      ? "Delete this draft clinical note? This cannot be undone."
+      : `Delete the finalized clinical note dated ${displayDate(note.date)}? This removes it from the patient record and cannot be undone.`;
+    if (!window.confirm(prompt)) return;
     const updatedPatient: PatientRecord = {
       ...patient,
       visitNotes: patient.visitNotes.filter((item) => item.id !== note.id),
     };
     setSaveError("");
     if (!(await onUpdatePatient(updatedPatient))) {
-      setSaveError("Could not delete the draft note. Check the API error and try again.");
+      setSaveError("Could not delete the clinical note. Check the API error and try again.");
+    } else if (editingNoteId === note.id) {
+      resetNoteForm();
     }
   }
 
@@ -485,7 +725,7 @@ export default function PatientHistoryModal({
   const noteAppointment = patientAppointments.find((appointment) => appointment.id === noteAppointmentId);
 
   return (
-    <div className="admin-drawer-overlay patient-history-overlay" role="presentation">
+    <div className={`admin-drawer-overlay patient-history-overlay${selectedTab === "notes" ? " patient-history-notes-docked" : ""}`} role="presentation">
       <section
         className="admin-drawer-panel admin-drawer-panel-patient"
         role="dialog"
@@ -692,7 +932,7 @@ export default function PatientHistoryModal({
                   <h4 style={{ margin: "0 0 12px", fontSize: "14px", color: "var(--primary-dark)" }}>
                   {editingVitalsId ? "Update Vitals Entry" : "Record New Vitals Entry"}
                   </h4>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "12px" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px", marginBottom: "12px" }}>
                     <div className="field">
                       <label>BP Systolic (mmHg)</label>
                       <input className="input" type="number" min="1" value={bpSys} onChange={(e) => setBpSys(e.target.value)} required />
@@ -710,7 +950,7 @@ export default function PatientHistoryModal({
                       <input className="input" type="number" min="1" step="0.1" value={temp} onChange={(e) => setTemp(e.target.value)} required />
                     </div>
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "14px" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "10px", marginBottom: "14px" }}>
                     <div className="field">
                       <label>SpO2 Oxygen (%)</label>
                       <input className="input" type="number" min="1" max="100" value={spO2} onChange={(e) => setSpO2(e.target.value)} required />
@@ -946,19 +1186,35 @@ export default function PatientHistoryModal({
           {/* 3. VISIT NOTES */}
           {selectedTab === "notes" && (
             <div>
+              <style>{NOTES_CSS}</style>
+
               <div className="patient-history-notes-header">
                 <div>
                   <h3>Clinical notes</h3>
-                  <p>Notes are attached to the visit they document.</p>
+                  <p>
+                    {patient.visitNotes.length} {patient.visitNotes.length === 1 ? "note" : "notes"} · newest first · click a note to open it
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  className="patient-history-new-note"
-                  onClick={() => showAddNote ? resetNoteForm() : startNewNote()}
-                >
-                  <IconPlus size={14} />
-                  <span>{showAddNote ? "Cancel" : "New note"}</span>
-                </button>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  {sortedVisitNotes.length > 0 && (
+                    <>
+                      <button type="button" className="phn-btn" onClick={toggleAllNotes}>
+                        {openNotes.length >= sortedVisitNotes.length ? "Collapse all" : "Expand all"}
+                      </button>
+                      <button type="button" className="phn-btn" onClick={() => window.print()}>
+                        Print notes
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="patient-history-new-note"
+                    onClick={() => showAddNote ? resetNoteForm() : startNewNote()}
+                  >
+                    <IconPlus size={14} />
+                    <span>{showAddNote ? "Cancel" : "New note"}</span>
+                  </button>
+                </div>
               </div>
 
               {showAddNote && (
@@ -1021,66 +1277,12 @@ export default function PatientHistoryModal({
                       />
                     </div>
                   )}
-                  <div className="field" style={{ marginBottom: "10px" }}>
-                    <label htmlFor="note-chief-complaint">Chief complaints *</label>
-                    <textarea
-                      id="note-chief-complaint"
-                      className="input"
-                      rows={2}
-                      style={{ height: "auto" }}
-                      value={chiefComplaint}
-                      onChange={(e) => setChiefComplaint(e.target.value)}
-                      placeholder={NOTE_TEMPLATES[noteTemplate].complaint}
-                      required
-                    />
-                  </div>
-                  <div className="field" style={{ marginBottom: "10px" }}>
-                    <label htmlFor="note-findings">Clinical examination &amp; findings</label>
-                    <textarea
-                      id="note-findings"
-                      className="input"
-                      rows={3}
-                      style={{ height: "auto" }}
-                      value={findings}
-                      onChange={(e) => setFindings(e.target.value)}
-                      placeholder={NOTE_TEMPLATES[noteTemplate].findings}
-                    />
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "12px" }}>
-                    <div className="field">
-                      <label htmlFor="note-diagnosis">Diagnosis *</label>
-                      <input
-                        id="note-diagnosis"
-                        className="input"
-                        value={diagnosis}
-                        onChange={(e) => setDiagnosis(e.target.value)}
-                        placeholder={NOTE_TEMPLATES[noteTemplate].diagnosis}
-                        required
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="note-treatment">Treatment plan</label>
-                      <textarea
-                        id="note-treatment"
-                        className="input"
-                        rows={2}
-                        style={{ height: "auto" }}
-                        value={treatment}
-                        onChange={(e) => setTreatment(e.target.value)}
-                        placeholder={NOTE_TEMPLATES[noteTemplate].treatment}
-                      />
-                    </div>
-                  </div>
-                  <div className="field" style={{ marginBottom: "12px" }}>
-                    <label htmlFor="note-internal">Internal doctor notes</label>
-                    <textarea
-                      id="note-internal"
-                      className="input"
-                      rows={2}
-                      style={{ height: "auto" }}
-                      value={internalDoctorNotes}
-                      onChange={(e) => setInternalDoctorNotes(e.target.value)}
-                    />
+                  <div className="patient-history-note-editor-grid">
+                    <ClinicalNoteEditor id="note-chief-complaint" label="Chief complaint" value={chiefComplaint} onChange={setChiefComplaint} placeholder={NOTE_TEMPLATES[noteTemplate].complaint} rows={4} required />
+                    <ClinicalNoteEditor id="note-findings" label="Clinical examination & findings" value={findings} onChange={setFindings} placeholder={NOTE_TEMPLATES[noteTemplate].findings} rows={5} />
+                    <ClinicalNoteEditor id="note-diagnosis" label="Diagnosis" value={diagnosis} onChange={setDiagnosis} placeholder={NOTE_TEMPLATES[noteTemplate].diagnosis} rows={4} required />
+                    <ClinicalNoteEditor id="note-treatment" label="Treatment plan" value={treatment} onChange={setTreatment} placeholder={NOTE_TEMPLATES[noteTemplate].treatment} rows={5} />
+                    <ClinicalNoteEditor id="note-internal" label="Internal doctor notes" value={internalDoctorNotes} onChange={setInternalDoctorNotes} placeholder="Private clinical observations" rows={4} />
                   </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={resetNoteForm}>
@@ -1093,86 +1295,105 @@ export default function PatientHistoryModal({
                 </form>
               )}
 
-              <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                {patient.visitNotes.length === 0 && (
-                  <div className="patient-history-note-empty">
+              {/* Clinical record: each note is its own collapsed card */}
+                {sortedVisitNotes.length === 0 ? (
+                  <div className="phn-empty">
                     <strong>No doctor notes yet</strong>
-                    <span>Add the clinical details from this patient&apos;s consultation.</span>
+                    <span>Use New note to add the details of this patient&apos;s consultation.</span>
+                  </div>
+                ) : (
+                  <div className="phn-list">
+                    {sortedVisitNotes.map((note) => {
+                      const status = note.status || "final";
+                      const isOpen = openNotes.includes(note.id);
+                      const preview = plainPreview(note.differentialDiagnosis || note.chiefComplaint || "");
+                      return (
+                        <div className={`phn-card${isOpen ? " open" : ""}`} key={note.id}>
+                          <div className="phn-card-head">
+                            <button
+                              type="button"
+                              className="phn-toggle"
+                              aria-expanded={isOpen}
+                              aria-controls={`phn-body-${note.id}`}
+                              onClick={() => toggleNote(note.id)}
+                            >
+                              <svg className="phn-chev" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                <path d="M7 4l6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                              <span className="phn-card-main">
+                                <span className="phn-card-top">
+                                  <span className="phn-card-date">{displayDate(note.date)}</span>
+                                  <span className="phn-card-doc">{note.doctorName || "Doctor not recorded"} · {note.template || "General consultation"}</span>
+                                  <span className={`phn-status ${status}`}>{status}</span>
+                                </span>
+                                {preview && <span className="phn-preview">Diagnosis: {preview}</span>}
+                              </span>
+                            </button>
+                            <div className="phn-actions">
+                              <button
+                                type="button"
+                                className="phn-edit-btn"
+                                onClick={() => editNote(note)}
+                                aria-label={`Edit note dated ${note.date}`}
+                              >
+                                <IconEdit size={13} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="phn-del-btn"
+                                onClick={() => void deleteVisitNote(note)}
+                                aria-label={`Delete clinical note dated ${note.date}`}
+                                title="Delete note"
+                              >
+                                <IconTrash size={13} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="phn-card-body" id={`phn-body-${note.id}`}>
+                            <div className="phn-row">
+                              <div className="phn-row-label">Chief complaint</div>
+                              {renderNoteSummary(note.chiefComplaint)}
+                            </div>
+                            <div className="phn-row">
+                              <div className="phn-row-label">Clinical findings</div>
+                              {renderNoteSummary(note.clinicalFindings)}
+                            </div>
+                            <div className="phn-row">
+                              <div className="phn-row-label">Diagnosis</div>
+                              {renderNoteSummary(note.differentialDiagnosis)}
+                            </div>
+                            <div className="phn-row">
+                              <div className="phn-row-label">Treatment plan</div>
+                              {renderNoteSummary(note.treatmentPlan)}
+                            </div>
+                            {note.internalDoctorNotes && (
+                              <div className="phn-row internal">
+                                <div className="phn-row-label">Internal notes (private)</div>
+                                {renderNoteSummary(note.internalDoctorNotes)}
+                              </div>
+                            )}
+                            {note.amendments && note.amendments.length > 0 && (
+                              <details className="phn-amend">
+                                <summary>Amendment history ({note.amendments.length})</summary>
+                                {note.amendments.map((amendment, index) => (
+                                  <p key={`${note.id}-amendment-${index}`}>
+                                    <strong>{amendment.date} · {amendment.doctorName}</strong>
+                                    <br />
+                                    {amendment.reason}
+                                    <br />
+                                    Prior diagnosis: {amendment.previousVersion.differentialDiagnosis}
+                                  </p>
+                                ))}
+                              </details>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-                {patient.visitNotes.map((note) => (
-                  <div
-                    key={note.id}
-                    className="patient-history-note-card"
-                    style={{
-                      background: "#FAFBFF",
-                      border: "1px solid #E3F3FF",
-                      borderRadius: "12px",
-                      padding: "16px 20px",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
-                      <strong style={{ fontSize: "14.5px", color: "var(--primary-dark)" }}>
-                        Consultation by {note.doctorName}
-                      </strong>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        <span className="status-badge">{note.status || "final"}</span>
-                        <span style={{ fontSize: "12px", color: "var(--muted)" }}>{note.date}</span>
-                        <button type="button" className="rx2-icon-btn rx2-edit" onClick={() => editNote(note)} aria-label={`Edit note dated ${note.date}`}>
-                          <IconEdit size={14} />
-                        </button>
-                        {(note.status || "final") === "draft" && (
-                          <button type="button" className="rx2-icon-btn rx2-del" onClick={() => void deleteDraftNote(note)} aria-label={`Delete draft note dated ${note.date}`}>
-                            <IconTrash size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
 
-                    <div style={{ fontSize: "13px", color: "var(--ink)", display: "grid", gap: "6px" }}>
-                      {note.template && <span style={{ color: "var(--muted)", fontSize: "11.5px" }}>Template: {note.template}</span>}
-                      <div>
-                        <strong style={{ color: "var(--primary-dark)" }}>Chief Complaint: </strong>
-                        <span>{note.chiefComplaint}</span>
-                      </div>
-                      <div>
-                        <strong style={{ color: "var(--primary-dark)" }}>Clinical Findings: </strong>
-                        <span>{note.clinicalFindings}</span>
-                      </div>
-                      <div>
-                        <strong style={{ color: "var(--primary-dark)" }}>Diagnosis: </strong>
-                        <span style={{ fontWeight: 700, color: "var(--primary)" }}>{note.differentialDiagnosis}</span>
-                      </div>
-                      <div>
-                        <strong style={{ color: "var(--primary-dark)" }}>Treatment Plan: </strong>
-                        <span>{note.treatmentPlan}</span>
-                      </div>
-                      {note.internalDoctorNotes && (
-                        <div>
-                          <strong style={{ color: "var(--primary-dark)" }}>Internal Notes: </strong>
-                          <span>{note.internalDoctorNotes}</span>
-                        </div>
-                      )}
-                    </div>
-                    {note.amendments && note.amendments.length > 0 && (
-                      <details style={{ marginTop: "10px", fontSize: "12px" }}>
-                        <summary style={{ cursor: "pointer", color: "var(--primary)" }}>
-                          Amendment history ({note.amendments.length})
-                        </summary>
-                        <div style={{ display: "grid", gap: "8px", marginTop: "8px" }}>
-                          {note.amendments.map((amendment, index) => (
-                            <div key={`${note.id}-amendment-${index}`} style={{ background: "#fff", border: "1px solid #E3F3FF", borderRadius: "8px", padding: "10px" }}>
-                              <strong>{amendment.date} · {amendment.doctorName}</strong>
-                              <div>Reason: {amendment.reason}</div>
-                              <div>Prior diagnosis: {amendment.previousVersion.differentialDiagnosis}</div>
-                            </div>
-                          ))}
-                        </div>
-                      </details>
-                    )}
-                  </div>
-                ))}
-              </div>
             </div>
           )}
 
@@ -1196,6 +1417,10 @@ export default function PatientHistoryModal({
                     {hasFeature("payments_billing") && <>{" · Payment: "}{appointment.paymentStatus}
                     {appointment.paymentMethod ? ` (${appointment.paymentMethod})` : ""}</>}
                   </p>
+                  {!!appointment.formResponses?.length && <div className="patient-history-form-responses">
+                    <strong>Patient-submitted form responses</strong>
+                    <dl>{appointment.formResponses.map((response, index) => <div key={`${appointment.id}-form-${index}`}><dt>{response.label}</dt><dd>{response.value}</dd></div>)}</dl>
+                  </div>}
                   <div className="patient-history-linked-notes">
                     <div className="patient-history-linked-notes-heading">
                       <strong>Doctor notes</strong>

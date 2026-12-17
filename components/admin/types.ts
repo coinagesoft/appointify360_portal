@@ -8,7 +8,9 @@ export type AdminTabType =
   | "payments"
   | "availability"
   | "medicines"
-  | "pathology";
+  | "pathology"
+  | "staff"
+  | "expenses";
 
 export interface DoctorProfile {
   id: string;
@@ -42,6 +44,7 @@ export interface Appointment {
   paymentMethod?: "Cash" | "UPI" | "Card" | "NetBanking" | "Razorpay" | "Pending";
   fee: number;
   notes?: string;
+  formResponses?: { label: string; value: string }[];
   reason?: string;
   location?: string;
   createdAt?: string;

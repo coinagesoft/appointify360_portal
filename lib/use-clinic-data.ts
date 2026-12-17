@@ -254,18 +254,32 @@ export function useClinicData(scope: ClinicDataScope) {
   }, []);
 
   const addAppointment = useCallback(async (appointment: Appointment) => {
-    const result = await write<{ appointment: Appointment }>(
+    const result = await write<{ appointment: Appointment; emailSent?: boolean; emailError?: string; smsSent?: boolean; smsError?: string; whatsappSent?: boolean; whatsappError?: string }>(
       "/api/admin/appointments",
       "POST",
       appointment
     );
     if (!result) return false;
+    const notificationErrors = [
+      !result.emailSent ? `email: ${result.emailError || "check MSG91 settings"}` : "",
+      !result.smsSent ? `SMS: ${result.smsError || "check MSG91 settings"}` : "",
+      !result.whatsappSent ? `WhatsApp: ${result.whatsappError || "connect this clinic's number"}` : "",
+    ].filter(Boolean);
+    if (notificationErrors.length) setError(`Appointment saved, but notification failed (${notificationErrors.join("; ")}).`);
     setBootstrap((current) =>
       current
         ? { ...current, appointments: [result.appointment, ...current.appointments] }
         : current
     );
-    return true;
+    return {
+      saved: true as const,
+      emailSent: result.emailSent === true,
+      emailError: result.emailError,
+      smsSent: result.smsSent === true,
+      smsError: result.smsError,
+      whatsappSent: result.whatsappSent === true,
+      whatsappError: result.whatsappError,
+    };
   }, [write]);
 
   const updateAppointment = useCallback(async (appointment: Appointment) => {
@@ -480,14 +494,19 @@ export function useClinicData(scope: ClinicDataScope) {
     return true;
   }, [write]);
 
-  const savePrescription = useCallback(async (prescription: PrescriptionRecord) => {
-    return Boolean(
-      await write<{ prescription: PrescriptionRecord }>(
-        "/api/admin/prescriptions",
-        "POST",
-        prescription
-      )
+  const savePrescription = useCallback(async (prescription: PrescriptionRecord, options: { sendWhatsApp?: boolean } = {}) => {
+    const result = await write<{ prescription: PrescriptionRecord; emailSent?: boolean; emailError?: string; whatsappSent?: boolean; whatsappError?: string }>(
+      "/api/admin/prescriptions",
+      "POST",
+      { ...prescription, ...options }
     );
+    if (!result) return false;
+    const notificationErrors = [
+      !result.emailSent ? `email failed: ${result.emailError || "check MSG91 settings"}` : "",
+      options.sendWhatsApp && !result.whatsappSent ? `WhatsApp failed: ${result.whatsappError || "connect this clinic's number"}` : "",
+    ].filter(Boolean);
+    if (notificationErrors.length) setError(`Prescription saved, but ${notificationErrors.join("; ")}.`);
+    return { saved: true as const, emailSent: result.emailSent === true, emailError: result.emailError, whatsappSent: result.whatsappSent === true, whatsappError: result.whatsappError };
   }, [write]);
 
   return {

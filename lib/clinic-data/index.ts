@@ -7,4 +7,5 @@ export * from "./pathology";
 export * from "./prescriptions";
 export * from "./medicines";
 export * from "./settings";
+export * from "./operations";
 export * from "./analytics";

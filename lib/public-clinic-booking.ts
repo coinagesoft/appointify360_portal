@@ -2,12 +2,15 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
-import { getManagedClientDatabaseById } from "@/lib/super-admin-db";
-import { readSuperAdminState } from "@/lib/super-admin-db";
+import { createConfiguredClinicPoolForPublicBooking, getClinicName, getConfiguredClinicDatabaseIdentity, getManagedClinicPoolByClientId } from "@/lib/clinic-auth";
+import { getManagedClientDatabaseById, readSuperAdminState } from "@/lib/super-admin-db";
 import { initializeSchema } from "@/lib/clinic-data/schema";
-import { getClinicSettings, listAvailabilityOverrides, listAppointments, listClinicDoctors, saveAppointment } from "@/lib/clinic-data";
-import { getClientFeatureKeys } from "@/lib/super-admin-store";
+import { getClinicBookingForm, getClinicSettings, listAvailabilityOverrides, listAppointments, listClinicDoctors, saveAppointment } from "@/lib/clinic-data";
+import { DEFAULT_DYNAMIC_PLANS, getClientFeatureKeys, type ClientTenant } from "@/lib/super-admin-store";
 import { isClientSubscriptionAccessible } from "@/lib/clinic-plan-access";
+import { sendBookingConfirmationEmail } from "@/lib/msg91-email";
+import { sendAppointmentSms } from "@/lib/msg91-sms";
+import { sendAppointmentWhatsAppConfirmation } from "@/lib/whatsapp-baileys";
 
 export class PublicBookingError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -15,7 +18,39 @@ export class PublicBookingError extends Error {
 
 async function clinicPlan(clientId: string) {
   const state = await readSuperAdminState();
-  const client = state.clients.find((item) => item.id.toLowerCase() === clientId.toLowerCase());
+  let client = state.clients.find((item) => item.id.toLowerCase() === clientId.toLowerCase())
+    || state.clients.find((item) => item.subdomain?.toLowerCase() === clientId.toLowerCase());
+  if (!client && getConfiguredClinicDatabaseIdentity(clientId)) {
+    // Resolve locally configured clinics such as `gastroworld` as public tenants too.
+    const identity = getConfiguredClinicDatabaseIdentity(clientId);
+    const fallbackPlan = state.plans.find((item) => item.name.toLowerCase() === "solo") || DEFAULT_DYNAMIC_PLANS[0];
+    client = {
+      id: clientId,
+      clinicName: await getClinicName(clientId),
+      doctorName: "Clinic Doctor",
+      specialty: "",
+      email: "",
+      phone: "",
+      city: "",
+      subdomain: clientId,
+      planId: fallbackPlan.id,
+      status: "Active",
+      createdAt: "",
+      database: {
+        dbName: identity?.database || "",
+        dbEngine: "MySQL 8.0 (Isolated Schema)",
+        dbHost: identity?.host || "",
+        dbPort: String(identity?.port || 3306),
+        dbUsername: "",
+        dbPasswordMasked: "",
+        isolationMode: "Separate Isolated Database",
+        tablesProvisioned: [],
+        storageUsedMb: 0,
+        provisionedAt: "",
+        localDataNamespace: clientId,
+      },
+    } satisfies ClientTenant;
+  }
   if (!client) throw new PublicBookingError("Clinic was not found or online booking is unavailable.", 404);
   if (!isClientSubscriptionAccessible(client)) throw new PublicBookingError("This clinic is not accepting appointments.", 404);
   const plan = state.plans.find((item) => item.id === client.planId);
@@ -29,10 +64,17 @@ async function clinicPlan(clientId: string) {
     multiDoctor: features.includes("multi_doctor"),
     perDoctorSchedule: features.includes("per_doctor_schedule"),
     onlineConsultation: features.includes("online_consultation"),
+    whatsappReminders: features.includes("whatsapp_reminders"),
   };
 }
 
 async function clinicPool(clientId: string): Promise<Pool> {
+  const configuredPool = createConfiguredClinicPoolForPublicBooking(clientId);
+  if (configuredPool) {
+    try { await initializeSchema(configuredPool); }
+    catch (error) { await configuredPool.end(); throw error; }
+    return configuredPool;
+  }
   const managed = await getManagedClientDatabaseById(clientId);
   if (!managed || !managed.dbHost || !managed.dbName || !managed.dbUsername) {
     throw new PublicBookingError("Clinic was not found or online booking is unavailable.", 404);
@@ -124,6 +166,7 @@ export async function getPublicBookingConfig(clientId: string) {
   const plan = await clinicPlan(clientId);
   const pool = await clinicPool(clientId);
   try {
+    const bookingForm = await getClinicBookingForm(pool);
     const allDoctors = await listClinicDoctors(pool);
     const doctors = plan.multiDoctor
       ? allDoctors
@@ -159,7 +202,8 @@ export async function getPublicBookingConfig(clientId: string) {
       defaultDoctorSlug: primarySlug || null,
       defaultLocation: locations[0] || null,
       defaultFee: plan.client.portalConfig?.defaultFee ?? 0,
-      bookingFields: plan.client.portalConfig?.bookingFields || { patientAge: false, reason: true, visitType: true },
+      bookingFields: { patientAge: bookingForm.showAge, reason: bookingForm.showReason, visitType: bookingForm.showVisitType },
+      form: bookingForm,
     };
   } finally { await pool.end(); }
 }
@@ -176,11 +220,12 @@ export async function createPublicClinicBooking(input: Record<string, unknown>) 
     throw new PublicBookingError("clientId, date, time, patientName, patientPhone, and a valid patientEmail are required.", 400);
   }
   const plan = await clinicPlan(clientId);
-  const bookingFields = {
-    patientAge: plan.client.portalConfig?.bookingFields?.patientAge ?? false,
-    reason: plan.client.portalConfig?.bookingFields?.reason ?? true,
-    visitType: plan.client.portalConfig?.bookingFields?.visitType ?? true,
-  };
+  const formPool = await clinicPool(clientId);
+  const bookingForm = await getClinicBookingForm(formPool).finally(() => formPool.end());
+  const bookingFields = { patientAge: bookingForm.showAge, reason: bookingForm.showReason, visitType: bookingForm.showVisitType };
+  const customValues = input.customFields && typeof input.customFields === "object" && !Array.isArray(input.customFields)
+    ? input.customFields as Record<string, unknown>
+    : {};
   if (bookingFields.patientAge && (input.patientAge === undefined || !Number.isFinite(Number(input.patientAge)) || Number(input.patientAge) < 0)) {
     throw new PublicBookingError("patientAge is required by this clinic's booking form.", 400);
   }
@@ -189,6 +234,19 @@ export async function createPublicClinicBooking(input: Record<string, unknown>) 
   }
   if (bookingFields.visitType && input.visitType !== "First Visit" && input.visitType !== "Follow-up") {
     throw new PublicBookingError("Choose First Visit or Follow-up.", 400);
+  }
+  const customResponses: { label: string; value: string }[] = [];
+  for (const field of bookingForm.fields) {
+    const rawValue = customValues[field.id];
+    const value = typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue).trim().slice(0, 2000) : "";
+    if (field.required && !value) throw new PublicBookingError(`${field.label} is required.`, 400);
+    if (!value) continue;
+    if (field.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new PublicBookingError(`Enter a valid ${field.label.toLowerCase()}.`, 400);
+    if (field.type === "number" && !Number.isFinite(Number(value))) throw new PublicBookingError(`${field.label} must be a number.`, 400);
+    if (field.type === "date" && !validDate(value)) throw new PublicBookingError(`Enter a valid ${field.label.toLowerCase()}.`, 400);
+    if (field.type === "phone" && !/^\+?[\d\s().-]{8,20}$/.test(value)) throw new PublicBookingError(`Enter a valid ${field.label.toLowerCase()}.`, 400);
+    if (field.type === "select" && !field.options.includes(value)) throw new PublicBookingError(`Choose a valid ${field.label.toLowerCase()}.`, 400);
+    customResponses.push({ label: field.label, value });
   }
   if (input.consultationMode === "Online Video (Google Meet)" && !plan.onlineConsultation) {
     throw new PublicBookingError("Online consultation is not included in this clinic's plan.", 400);
@@ -206,6 +264,8 @@ export async function createPublicClinicBooking(input: Record<string, unknown>) 
   const pool = await clinicPool(clientId);
   const lockName = ("appt:" + clientId + ":" + date + ":" + time).slice(0, 64);
   let locked = false;
+  let appointment: Awaited<ReturnType<typeof saveAppointment>>;
+  let appointmentLocation = "";
   try {
     const [lockRows] = await pool.execute<RowDataPacket[]>("SELECT GET_LOCK(?, 5) AS acquired", [lockName]);
     locked = Number(lockRows[0]?.acquired) === 1;
@@ -222,7 +282,8 @@ export async function createPublicClinicBooking(input: Record<string, unknown>) 
     if (plan.multiDoctor && !autoAssignedDoctor) throw new PublicBookingError("No doctor is available for that appointment slot.", 409);
     const fee = Number(plan.client.portalConfig?.defaultFee ?? 0);
     if (!Number.isFinite(fee) || fee < 0) throw new PublicBookingError("fee must be a non-negative number.", 400);
-    const appointment = await saveAppointment(pool, {
+    appointmentLocation = slot.location;
+    appointment = await saveAppointment(pool, {
       id: "WEB-" + randomUUID(), date, time, patientName, patientPhone, patientEmail,
       patientAge: Number(input.patientAge) || 0,
       doctorSlug: autoAssignedDoctor?.slug || effectiveDoctorSlug,
@@ -231,11 +292,71 @@ export async function createPublicClinicBooking(input: Record<string, unknown>) 
       consultationMode: input.consultationMode === "Online Video (Google Meet)" ? "Online Video (Google Meet)" : "In-Clinic (Offline)",
       reason: typeof input.reason === "string" ? input.reason.trim() : "Consultation",
       notes: typeof input.notes === "string" ? input.notes.trim() : "",
+      formResponses: customResponses,
       location: slot.location, fee, status: "confirmed", paymentStatus: "pending", paymentMethod: "Pending",
     });
-    return { appointment };
   } finally {
     if (locked) await pool.execute("SELECT RELEASE_LOCK(?)", [lockName]).catch(() => undefined);
     await pool.end();
   }
+  const bookingHost = plan.client.customDomain || (plan.client.subdomain ? `${plan.client.subdomain}.appointify360.com` : "appointify360.com");
+  try {
+    await sendBookingConfirmationEmail({
+      clinicName: plan.client.clinicName,
+      patientName,
+      patientEmail,
+      doctorName: appointment.doctorName,
+      date,
+      time,
+      bookingId: appointment.id,
+      address: appointmentLocation || plan.client.city,
+      clinicPhone: plan.client.phone,
+      manageLink: `https://${bookingHost}`,
+    });
+  } catch (error) {
+    console.error(`[msg91-email] Booking confirmation failed for clinic ${plan.client.id}`, error);
+  }
+  let smsSent = false;
+  let smsError: string | undefined;
+  try {
+    await sendAppointmentSms({
+      patientPhone,
+      patientName,
+      date,
+      time,
+      clinicId: plan.client.id,
+    });
+    smsSent = true;
+  } catch (error) {
+    console.error(`[msg91-sms] Appointment SMS failed for clinic ${plan.client.id}`, error);
+    smsError = error instanceof Error ? error.message : "MSG91 SMS failed.";
+  }
+  let whatsappSent = false;
+  let whatsappError: string | undefined;
+  try {
+    if (!plan.whatsappReminders) throw new Error("WhatsApp reminders are not enabled for this clinic plan.");
+    const configuredPool = createConfiguredClinicPoolForPublicBooking(clientId);
+    const managedWhatsAppContext = configuredPool ? null : await getManagedClinicPoolByClientId(plan.client.id);
+    const whatsappContext = configuredPool ? { clinic: clientId, pool: configuredPool } : managedWhatsAppContext;
+    if (!whatsappContext) throw new Error("The clinic WhatsApp database is unavailable.");
+    try {
+      await initializeSchema(whatsappContext.pool);
+      await sendAppointmentWhatsAppConfirmation({
+        clinicId: whatsappContext.clinic,
+        pool: whatsappContext.pool,
+        clinicName: plan.client.clinicName,
+        patientName,
+        patientPhone,
+        doctorName: appointment.doctorName,
+        date,
+        time,
+        location: appointmentLocation || plan.client.city,
+      });
+    } finally { if (configuredPool) await configuredPool.end(); }
+    whatsappSent = true;
+  } catch (error) {
+    console.error(`[whatsapp] Public booking confirmation failed for clinic ${plan.client.id}`, error);
+    whatsappError = error instanceof Error ? error.message : "WhatsApp message failed.";
+  }
+  return { appointment, notifications: { smsSent, whatsappSent, ...(smsError ? { smsError } : {}), ...(whatsappError ? { whatsappError } : {}) } };
 }
