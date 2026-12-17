@@ -20,7 +20,8 @@ export type ExistingFeatureKey =
   | "emr_visit_notes"
   | "pathology_workflow"
   | "staff_management"
-  | "expense_management";
+  | "expense_management"
+  | "booking_form_builder";
 
 export interface ExistingFeatureDef {
   key: ExistingFeatureKey;
@@ -170,6 +171,13 @@ export const EXISTING_FEATURES: ExistingFeatureDef[] = [
     shortLabel: "Expense Management",
     category: "Clinic Operations",
     description: "Record, categorize, and review operating expenses and pending payments",
+  },
+  {
+    key: "booking_form_builder",
+    label: "Custom Online Booking Form",
+    shortLabel: "Booking Form Builder",
+    category: "Clinic Operations",
+    description: "Customize clinic booking questions and share the public booking link and QR code",
   },
 ];
 

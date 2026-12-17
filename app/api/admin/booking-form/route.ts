@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
-    const featureDenied = await requireClinicFeature(session, "appointments_queue");
+    const featureDenied = await requireClinicFeature(session, "appointments_queue", ["booking_form_builder"]);
     if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, ["admin"])) return denied();
     const clinicId = clientIdFromManagedClinicSessionId(session.clinic) || session.clinic;
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
-    const featureDenied = await requireClinicFeature(session, "appointments_queue");
+    const featureDenied = await requireClinicFeature(session, "appointments_queue", ["booking_form_builder"]);
     if (featureDenied) return featureDenied;
     if (!hasClinicRole(session.role, ["admin"])) return denied();
     const parsed = await readJsonObject(request);

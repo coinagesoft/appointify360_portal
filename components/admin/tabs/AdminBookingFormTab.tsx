@@ -7,7 +7,7 @@ import { DEFAULT_BOOKING_FORM, type BookingCustomField, type BookingFieldType, t
 const inputStyle: React.CSSProperties = { width: "100%", minHeight: 42, border: "1px solid #d7e1ed", borderRadius: 9, padding: "9px 11px", color: "#122b4d", background: "#fff", font: "inherit" };
 
 export default function AdminBookingFormTab() {
-  const { hasFeature, clinicName } = useEntitlements();
+  const { hasFeature, clinicName, isReady } = useEntitlements();
   const [form, setForm] = useState<BookingFormDefinition>(DEFAULT_BOOKING_FORM);
   const [formUrl, setFormUrl] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState("");
@@ -76,7 +76,8 @@ export default function AdminBookingFormTab() {
     finally { setSharing(false); }
   }
 
-  if (loading) return <section className="dash-panel" style={{ padding: 28 }}>Loading booking form…</section>;
+  if (!isReady || loading) return <section className="dash-panel" style={{ padding: 28 }}>Loading booking form…</section>;
+  if (!hasFeature("booking_form_builder")) return <section className="dash-panel" style={{ padding: 28 }}><h1>Booking form builder is not enabled</h1><p>Ask your Super Admin to enable the Booking Form Builder feature for this clinic.</p></section>;
 
   return <section className="booking-builder">
     <header className="booking-builder-heading"><div><span className="ops-eyebrow">PUBLIC APPOINTMENTS</span><h1>Booking form builder</h1><p>Start with the ready to use clinic booking form, then add the questions your clinic needs.</p></div><button type="button" className="ops-primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save and publish"}</button></header>

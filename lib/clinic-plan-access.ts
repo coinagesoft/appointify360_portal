@@ -57,7 +57,15 @@ export async function assertClinicPlanUserLimit(pool: Pool, clientId: string, ro
 }
 
 export async function featureAllowedForClinicSession(clinicSessionId: string, feature: ExistingFeatureKey): Promise<boolean> {
-  const clientId = clientIdFromManagedClinicSessionId(clinicSessionId);
-  if (!clientId) return true;
-  return clientFeatureEnabled(clientId, feature);
+  const managedClientId = clientIdFromManagedClinicSessionId(clinicSessionId);
+  if (managedClientId) return clientFeatureEnabled(managedClientId, feature);
+  if (feature !== "booking_form_builder") return true;
+  const state = await readSuperAdminState();
+  const client = state.clients.find((item) =>
+    item.id.toLowerCase() === clinicSessionId.toLowerCase() ||
+    item.subdomain?.toLowerCase() === clinicSessionId.toLowerCase()
+  );
+  if (!client) return false;
+  const plan = state.plans.find((item) => item.id === client.planId);
+  return getClientFeatureKeys(client, plan).includes(feature);
 }

@@ -72,7 +72,7 @@ export const PLAN_ENTITLEMENTS: Record<string, PlanFeatures> = {
 export const moduleRegistry = [
   { id: "overview", label: "Overview & Analytics", href: "/admin", icon: "grid", roles: ["Doctor"] },
   { id: "appointments", label: "Appointments & Queue", href: "/admin/appointments", icon: "calendar", roles: ["Doctor", "Receptionist"], feature: "appointments_queue" },
-  { id: "booking-form", label: "Online Booking Form", href: "/admin/booking-form", icon: "calendar", roles: ["Doctor"], feature: "appointments_queue" },
+  { id: "booking-form", label: "Online Booking Form", href: "/admin/booking-form", icon: "calendar", roles: ["Doctor"], feature: "booking_form_builder" },
   { id: "patients", label: "Patients Directory", href: "/admin/patients", icon: "users", roles: ["Doctor", "Receptionist"], feature: "patients_directory" },
   { id: "payments", label: "Payments & Billing", href: "/admin/payments", icon: "card", roles: ["Doctor", "Receptionist"], feature: "payments_billing" },
   { id: "availability", label: "Doctor Availability", href: "/admin/availability", icon: "clock", roles: ["Doctor"], feature: "availability_leave" },

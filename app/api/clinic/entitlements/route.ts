@@ -23,11 +23,18 @@ export async function GET() {
           Number(item.database.dbPort || "3306") === databaseIdentity.port &&
           item.database.dbName.trim().toLowerCase() === databaseIdentity.database
         )) || state.clients.find((item) => normalize(item.clinicName) === normalize(clinicName || ""));
-    if (!client) return NextResponse.json({ error: "No platform plan is assigned to this clinic." }, { status: 404 });
-    const assignedPlan = state.plans.find((item) => item.id === client.planId);
+    const resolvedClient = client || (!managedClientId && clinicName
+      ? state.clients.find((item) => {
+          const clinicKey = normalize(clinicName);
+          const subdomainKey = normalize(item.subdomain || "");
+          return subdomainKey.length >= 5 && (clinicKey.includes(subdomainKey) || subdomainKey.includes(clinicKey));
+        })
+      : undefined);
+    if (!resolvedClient) return NextResponse.json({ error: "No platform plan is assigned to this clinic." }, { status: 404 });
+    const assignedPlan = state.plans.find((item) => item.id === resolvedClient.planId);
     if (!assignedPlan) return NextResponse.json({ error: "The assigned clinic plan is unavailable." }, { status: 404 });
-    const plan = { ...assignedPlan, features: getClientFeatureKeys(client, assignedPlan) };
-    return NextResponse.json({ plans: state.plans, client, plan }, { headers: { "Cache-Control": "no-store" } });
+    const plan = { ...assignedPlan, features: getClientFeatureKeys(resolvedClient, assignedPlan) };
+    return NextResponse.json({ plans: state.plans, client: resolvedClient, plan }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof ClinicUnauthenticatedError) return NextResponse.json({ error: "Clinic sign-in required." }, { status: 401 });
     console.error("Clinic plan lookup failed:", error instanceof Error ? error.message : "Unknown error");

@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   try {
     const { session, pool } = await getClinicDataContext();
-    const appointmentFeatureDenied = await requireClinicFeature(session, "appointments_queue");
+    const appointmentFeatureDenied = await requireClinicFeature(session, "appointments_queue", ["booking_form_builder"]);
     if (appointmentFeatureDenied) return appointmentFeatureDenied;
     const whatsappFeatureDenied = await requireClinicFeature(session, "whatsapp_reminders");
     if (whatsappFeatureDenied) return whatsappFeatureDenied;
