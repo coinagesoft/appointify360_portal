@@ -704,7 +704,7 @@ export default function AdminAppointmentsTab({
         </div>
       )}
 
-      {/* Moda*/}
+      {/* Modal */}
       {showBookModal && (
         <AdminBookAppointmentModal
           initialDate={bookingDate}
